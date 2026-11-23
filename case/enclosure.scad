@@ -23,6 +23,8 @@ EDGE_R      = 1.0;    // rounding of the outer edges (front face, cover back)
 BTN_CLR     = 0.25;
 FLANGE_W    = 1.2;
 PROTRUDE    = 1.6;    // caps stand proud of the face by this much
+DIMPLE_R    = 3.5;    // d-pad arm dimples: sphere radius ...
+DIMPLE_DEPTH = 0.45;  // ... and depth (gives a ~3.4 mm dimple)
 WIN_MARGIN  = 0.5;
 WIN_DRAFT   = 30;
 // Screws go in from the BACK: M2 x 12 through the cover, M2 x 6 at the bottom
@@ -175,6 +177,11 @@ module dpad_cap() {
     difference() {
         dpad_cap_solid();
         translate(concat(P(DPAD_C[0], DPAD_C[1]), [top + 4.75])) sphere(r = 5, $fn = 40);
+        // thumb dimples near the tip of each arm
+        for (k = [[0, -1], [0, 1], [-1, 0], [1, 0]])
+            translate(concat(P(DPAD_C[0] + k[0] * (DPAD_SPAN / 2 - 3.2), DPAD_C[1] + k[1] * (DPAD_SPAN / 2 - 3.2)),
+                             [top + DIMPLE_R - DIMPLE_DEPTH]))
+                sphere(r = DIMPLE_R, $fn = 48);
     }
 }
 module dpad_cap_solid() {

@@ -112,7 +112,7 @@ module front_shell() {
 }
 
 // ---- back shell: flat, thin back + centred "camera bump" hump ----------------------
-HUMP_EDGE_R = 1.5;    // fillet on the band's edges
+HUMP_EDGE_R = 2.0;    // fillet on the plateau edges
 
 // A slab hanging below the PCB plane with a quarter-round bottom edge of radius r.
 module rounded_slab(depth, r) {

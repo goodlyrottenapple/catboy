@@ -130,20 +130,21 @@ PWR_SW_Z = -PCB_T - 0.75
 BOOT_BTN = (AXIS_X - 8.0, GLASS_Y1 + 11.7)    # small SMD tacts, poked through the back
 RESET_BTN = (AXIS_X + 8.0, GLASS_Y1 + 11.7)
 
-BATTERY = dict(x0=AXIS_X - 15.0, y0=GLASS_Y0 + 0.5, w=30.0, h=40.0, t=5.0)   # 503040 LiPo, portrait, leads down
-BATT_CONN = (AXIS_X, BATTERY["y0"] + BATTERY["h"] + 3.5)   # JST-PH, just below the pack, inside the hump
+# 503040 LiPo, landscape, centred on the axis, below the ESP32 module;
+# leads exit the right-hand short side into the JST-PH beside it.
+BATTERY = dict(x0=AXIS_X - 20.0, y0=GLASS_Y0 + 15.8, w=40.0, h=30.0, t=5.0)
+BATT_CONN = (BATTERY["x0"] + BATTERY["w"] + 4.5, BATTERY["y0"] + BATTERY["h"] / 2)
 
 # Screws: four M2 in the corners (top ones sit in the margin above the glass).
 MOUNT_HOLES = [(AXIS_X - 37.6, 2.5), (AXIS_X + 37.6, 2.5),
                (AXIS_X - 37.6, PCB_H - 3.5), (AXIS_X + 37.6, PCB_H - 3.5)]
 MOUNT_HOLE_D = 2.2
 
-# Back: flat and thin everywhere, plus one centred "camera-bump" style hump
-# that houses the battery and its connector.
+# Back: flat and thin everywhere, plus a full-width raised band (camera-bar
+# style) that houses the battery and its connector.
 BACK_THIN = 3.8                    # ESP32 module (3.1) / USB-C (3.26) + margin
 BACK_DEEP = 6.2                    # inside the hump: battery (5.0) + tape + margin
-HUMP = (AXIS_X - 16.5, BATTERY["y0"] - 1.0, 33.0, BATT_CONN[1] + 4.5 - (BATTERY["y0"] - 1.0))  # inner x0,y0,w,h
-HUMP_R = 6.0                       # plan-view corner radius of the hump
+HUMP_Y = (BATTERY["y0"] - 1.0, BATTERY["y0"] + BATTERY["h"] + 1.2)   # inner y-range of the band
 BACK_CLEARANCE = BACK_DEEP
 
 

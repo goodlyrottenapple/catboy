@@ -112,7 +112,7 @@ module front_shell() {
 }
 
 // ---- back shell: flat, thin back + centred "camera bump" hump ----------------------
-HUMP_EDGE_R = 1.0;    // fillet on the hump's top edge
+HUMP_EDGE_R = 1.5;    // fillet on the band's edges
 
 // A slab hanging below the PCB plane with a quarter-round bottom edge of radius r.
 module rounded_slab(depth, r) {
@@ -123,12 +123,18 @@ module rounded_slab(depth, r) {
                 linear_extrude(0.01) offset(delta = -r * (1 - cos(a))) children();
     }
 }
-module hump2d(g) { rrect(HUMP[0] - g, HUMP[1] - g, HUMP[2] + 2 * g, HUMP[3] + 2 * g, HUMP_R + g); }
+// full-width band: clipped to the case outline, so it runs edge to edge
+module hump2d(g, outline_grow) {
+    intersection() {
+        offset(delta = outline_grow) inner2d();
+        rrect(-50, HUMP_Y[0] - g, 300, HUMP_Y[1] - HUMP_Y[0] + 2 * g, 0.01);
+    }
+}
 
 module back_volume(skin) {      // skin = 0 -> cavity, skin = BACK_T -> outer
     g = skin > 0 ? WALL : 0;
     rounded_slab(BACK_THIN + skin, BACK_EDGE_R - (BACK_T - skin)) offset(delta = g) inner2d();
-    rounded_slab(BACK_DEEP + skin, skin > 0 ? HUMP_EDGE_R : 0.3) hump2d(skin > 0 ? BACK_T : 0);
+    rounded_slab(BACK_DEEP + skin, skin > 0 ? HUMP_EDGE_R : 0.3) hump2d(skin > 0 ? BACK_T : 0, g);
 }
 
 module back_shell() {

@@ -39,20 +39,21 @@ WALL = 1.4
 CLR = 0.3                # board edge to inner wall
 FPC_WRAP_GAP = 0.6       # glass edge -> board edge on the FPC side
 FPC_WRAP_ROOM = 1.3      # board edge -> inner wall on the FPC side (ribbon bend)
+BEZEL_EXTRA = 1.0        # extra width on every side: the price of the large corner
+                         # radius (the glass's top-right corner must clear the wall)
 
 # --------------------------------------------------------------------------
 # PCB outline, derived so the case is symmetric about the active-area centre
 # --------------------------------------------------------------------------
 _right_inactive = ACTIVE_CX_FROM_FPC_EDGE           # active centre -> glass FPC edge
-_half_outer = _right_inactive + FPC_WRAP_GAP + FPC_WRAP_ROOM + WALL
-AXIS_X = _half_outer - WALL - CLR                    # board left edge is x = 0
+_half_outer = _right_inactive + FPC_WRAP_GAP + FPC_WRAP_ROOM + BEZEL_EXTRA + WALL
+AXIS_X = _half_outer - WALL - CLR - BEZEL_EXTRA      # board left edge is x = 0
 PCB_W = round(AXIS_X + _right_inactive + FPC_WRAP_GAP, 2)
 PCB_T = 1.6
-CASE_CORNER_R = 12.0      # plan-view corner radius of the case (iPhone-like);
-                          # ~12.5 is the max before the glass corners hit the walls
-_r_in = CASE_CORNER_R - WALL
-PCB_CORNER_R_L = round(_r_in - CLR, 2)              # board corners follow the cavity
-PCB_CORNER_R_R = round(_r_in - FPC_WRAP_ROOM, 2)
+CASE_CORNER_R = 16.0      # plan-view corner radius of the case (iPhone-like)
+# The PCB outline is: rect(0, 0, PCB_W, PCB_H)  INTERSECT  (case cavity inset by
+# CLR)  MINUS  a SCREW_NOTCH_R circle at every screw (these become holes or edge
+# notches).  The board is sandwiched between the shells; it carries no load.
 
 GLASS_X1 = AXIS_X + _right_inactive
 GLASS_X0 = GLASS_X1 - GLASS_W
@@ -140,14 +141,16 @@ RESET_BTN = (AXIS_X + 8.0, GLASS_Y1 + 11.7)
 BATTERY = dict(x0=AXIS_X - 20.0, y0=5.0, w=40.0, h=30.0, t=5.0)
 BATT_CONN = (BATTERY["x0"] + BATTERY["w"] + 4.5, BATTERY["y0"] + BATTERY["h"] / 2)
 
-# Fastening: four M2 screws in the lower half (sides just below the glass,
-# and along the bottom edge), plus two snap tabs at the top that rise from the
-# back shell through notches in the board's top edge into the front shell.
-MOUNT_HOLES = [(AXIS_X - 38.0, GLASS_Y1 + 5.8), (AXIS_X + 38.0, GLASS_Y1 + 5.8),
-               (AXIS_X - 30.0, PCB_H - 3.5), (AXIS_X + 30.0, PCB_H - 3.5)]
-TOP_TABS_X = [AXIS_X - 15.0, AXIS_X + 15.0]
-TAB_W = 6.0               # PCB notch width (tab itself is 0.4 narrower)
-TAB_NOTCH_D = 2.0         # PCB notch depth from the top edge
+# Fastening: four M2x10 hex-socket button-head screws (ISO 7380) in the
+# corners, inserted from the FRONT (heads visible, flush in counterbores) into
+# M2 hex nuts embedded in the back shell during printing.  Each screw runs
+# through a front-shell column that passes the board via a SCREW_NOTCH_R
+# clearance cut; the board is clamped between the column's foot and the back
+# standoff.
+_sx = AXIS_X - 32.884      # 8.5 mm in from the board's left edge
+MOUNT_HOLES = [(_sx, GLASS_Y0 - 3.2), (2 * AXIS_X - _sx, GLASS_Y0 - 3.2),
+               (_sx, PCB_H - 3.9), (2 * AXIS_X - _sx, PCB_H - 3.9)]
+SCREW_NOTCH_R = 2.5
 MOUNT_HOLE_D = 2.2
 
 # Back: flat and thin everywhere, plus a full-width raised plateau across the

@@ -14,6 +14,8 @@
 include <layout.scad>
 
 part = "assembly";
+NUT_PAUSE_Z = NUT_TOP_Z - (-PCB_T - BACK_DEEP - BACK_T);   // print height of the pocket ceiling
+echo(str("BACK SHELL: pause the print at Z = ", NUT_PAUSE_Z, " mm (before the layer that closes the nut pockets) and insert 4x M2 nuts"));
 $fn = 48;
 
 // ---- tunables --------------------------------------------------------------
@@ -28,10 +30,18 @@ FLANGE_W   = 1.2;     // flange overhang
 PROTRUDE   = 1.6;     // how far caps stand proud of the face
 WIN_MARGIN = 0.5;     // window oversize vs active area (each side)
 WIN_DRAFT  = 30;      // window bevel angle from vertical (deg)
-SCREW_PILOT = 1.7;    // M2 self-tapping pilot in front bosses
+// M2x10 ISO 7380 hex-socket button head from the front, into an M2 hex nut
+// (4.0 mm across flats, 1.6 mm thick) embedded in the back shell mid-print.
 SCREW_CLR   = 2.4;
-SCREW_HEAD  = 4.0;
-BOSS_D      = 5.0;
+SCREW_HEAD  = 4.2;    // counterbore dia (button head is 3.5)
+HEAD_RECESS = 1.3;    // counterbore depth (button head sits flush)
+COLUMN_D    = 4.4;    // front-shell screw column (passes the PCB notch)
+FOOT_D      = 7.0;    // column foot that clamps the PCB top
+STANDOFF_D  = 6.8;    // back-shell standoff holding the nut
+NUT_AF      = 4.2;    // nut pocket across flats (nut 4.0 + clearance)
+NUT_H       = 1.8;    // nut pocket height (nut 1.6)
+NUT_TOP_Z   = -PCB_T - 1.2;   // pocket ceiling (1.2 mm under the PCB back)
+PCB_SQUEEZE = 0.15;   // column stops this short so the PCB gets clamped
 
 // ---- derived heights ---------------------------------------------------------
 FACE_IN_DISP = DISPLAY_Z1 + 0.1;
@@ -47,17 +57,15 @@ function P(x, y) = [x, -y];
 module rrect(x0, y0, w, h, r) {
     translate([x0, -(y0 + h)]) offset(r = r) offset(delta = -r) square([w, h]);
 }
-module pcb2d() {   // left and right corners have different radii (FPC side)
-    difference() { pcb2d_outline(); for (x = TOP_TABS_X) rrect(x - TAB_W / 2, -1, TAB_W, TAB_NOTCH_D + 1, 0.01); }
-}
-module pcb2d_outline() {
-    union() {
-        intersection() { rrect(0, 0, PCB_W, PCB_H, PCB_CORNER_R_L); rrect(-1, -1, PCB_W / 2 + 1, PCB_H + 2, 0.01); }
-        intersection() { rrect(0, 0, PCB_W, PCB_H, PCB_CORNER_R_R); rrect(PCB_W / 2, -1, PCB_W, PCB_H + 2, 0.01); }
+// PCB = board rectangle  INTERSECT  cavity inset by CLR  MINUS  screw notches
+module pcb2d() {
+    difference() {
+        intersection() { rrect(0, 0, PCB_W, PCB_H, 0.01); offset(delta = -CLR) inner2d(); }
+        for (h = MOUNT_HOLES) translate(P(h[0], h[1])) circle(r = SCREW_NOTCH_R);
     }
 }
 // cavity: CLR around the board, plus room on the right for the FPC wrap
-module inner2d() { rrect(-CLR, -CLR, PCB_W + CLR + FPC_WRAP_ROOM, PCB_H + 2 * CLR, OUTER_R - WALL); }
+module inner2d() { offset(delta = -WALL) outer2d(); }
 module outer2d() { rrect(CASE_X0, CASE_Y0, CASE_X1 - CASE_X0, CASE_Y1 - CASE_Y0, OUTER_R); }
 
 module dpad2d(grow = 0) {
@@ -80,10 +88,16 @@ module front_shell() {
                 translate([0, 0, -PCB_T - 1]) linear_extrude(FACE_IN_CTRL + PCB_T + 1)
                     intersection() { inner2d(); rrect(-10, CTRL_ZONE_Y, PCB_W + 20, PCB_H, 0.01); }
             }
-            for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0]))
-                cylinder(d = BOSS_D, h = FACE_IN_CTRL + 0.01);
+            // screw columns: down through the PCB notch to meet the back standoff,
+            // with a foot that clamps the PCB top
+            for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) {
+                translate([0, 0, -PCB_T + PCB_SQUEEZE]) cylinder(d = COLUMN_D, h = FACE_IN_CTRL + PCB_T);
+                cylinder(d = FOOT_D, h = 0.8);
+                translate([0, 0, 0.8]) cylinder(d1 = FOOT_D, d2 = COLUMN_D, h = 1.2);
+            }
             // display locating fence: left, top, bottom; short pieces either side of the FPC
-            translate([0, 0, DISPLAY_Z0 + 0.2]) linear_extrude(FACE_IN_DISP - DISPLAY_Z0 - 0.19) {
+            translate([0, 0, DISPLAY_Z0 + 0.2]) linear_extrude(FACE_IN_DISP - DISPLAY_Z0 - 0.19)
+              intersection() { inner2d(); union() {
                 difference() {
                     rrect(GLASS_X0 - 1.45, GLASS_Y0 - 1.45, GLASS_W + 1.45, GLASS_H + 2.9, 0.5);
                     rrect(GLASS_X0 - 0.25, GLASS_Y0 - 0.25, GLASS_W + 5, GLASS_H + 0.5, 0.01);
@@ -93,14 +107,14 @@ module front_shell() {
                     rrect(GLASS_X1 + 0.25, s < 0 ? GLASS_Y0 - 1.45 : yy, 1.0,
                           s < 0 ? yy - (GLASS_Y0 - 1.45) : GLASS_Y1 + 1.45 - yy, 0.01);
                 }
-            }
+              } }
         }
-        for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-1]))
-            cylinder(d = SCREW_PILOT, h = FACE_IN_DISP - 0.4);
+        // screw clearance + flush counterbore for the button head
+        for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) {
+            translate([0, 0, -10]) cylinder(d = SCREW_CLR, h = 30);
+            translate([0, 0, Z_TOP - HEAD_RECESS]) cylinder(d = SCREW_HEAD, h = 5);
+        }
         side_openings();
-        // pockets in the top wall that the back-shell tab hooks snap into
-        for (x = TOP_TABS_X) translate(concat(P(x, -CLR), [TAB_HOOK_Z0]))
-            translate([-(TAB_W - 0.4) / 2 - 0.2, -0.01, 0]) cube([TAB_W, TAB_HOOK + 0.2, TAB_HOOK_H + 0.3]);
         // display window: rounded corners, bevelled outward
         win_w = ACTIVE_W + 2 * WIN_MARGIN;
         win_h = ACTIVE_H + 2 * WIN_MARGIN;
@@ -158,45 +172,24 @@ module back_shell() {
                 back_volume(0);
                 translate([0, 0, -PCB_T - 0.02]) linear_extrude(2) inner2d();
             }
-            // snap tabs at the top: up through the PCB notches, hook into the front wall
-            for (x = TOP_TABS_X) top_tab(x);
-            // standoffs up to the PCB back, trimmed to the shell
+            // nut standoffs up to the PCB back, trimmed to the shell
             intersection() {
                 back_volume(BACK_T);
                 for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-30]))
-                    cylinder(d = BOSS_D, h = 30 - PCB_T);
+                    cylinder(d = STANDOFF_D, h = 30 - PCB_T);
             }
         }
-        // screw clearance + counterbores from outside
-        for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-40])) {
-            cylinder(d = SCREW_CLR, h = 50);
-            // counterbore measured from the local surface (plateau or flat back)
-            cylinder(d = SCREW_HEAD, h = 40 - PCB_T - (h[1] < HUMP_Y[1] ? BACK_DEEP : BACK_THIN) - BACK_T + 1.6);
+        // embedded nuts: closed pocket (pause the print at NUT_PAUSE_Z, drop the
+        // nuts in, resume), screw hole above it and a short tip relief below
+        for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) {
+            translate([0, 0, NUT_TOP_Z - NUT_H]) cylinder(d = NUT_AF / cos(30), h = NUT_H, $fn = 6);
+            translate([0, 0, NUT_TOP_Z - NUT_H - 0.8]) cylinder(d = SCREW_CLR, h = 10);
         }
         side_openings();
         // BOOT / RESET pinholes
         for (b = [BOOT_BTN, RESET_BTN]) translate(concat(P(b[0], b[1]), [-30])) cylinder(d = 2.0, h = 25);
     }
 }
-TAB_T = 1.1;          // tab thickness (flexes towards the board)
-TAB_HOOK = 0.45;      // hook protrusion into the front wall
-TAB_HOOK_H = 1.0;
-TAB_HOOK_Z0 = 0.6;    // hook sits just above the PCB front
-module top_tab(x) {
-    w = TAB_W - 0.4;
-    translate(concat(P(x, -CLR), [0])) {
-        // blade: rooted in the thin back floor (outside the plateau), 0.3 mm
-        // clear of the side wall so it can flex inwards into the PCB notch
-        z0 = -PCB_T - BACK_THIN - 0.6;
-        translate([-w / 2, -TAB_T - 0.3, z0]) cube([w, TAB_T, -z0 + TAB_HOOK_Z0 + TAB_HOOK_H]);
-        // hook with a lead-in ramp on top
-        translate([-w / 2, -0.3, TAB_HOOK_Z0]) hull() {
-            cube([w, TAB_HOOK + 0.3, 0.01]);
-            translate([0, 0, TAB_HOOK_H - 0.01]) cube([w, 0.01, 0.01]);
-        }
-    }
-}
-
 // USB-C (bottom, centred) and power switch (top, centred). They sit right
 // under the PCB, so the openings also notch the front shell's wall a little.
 module side_openings() {

@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "handheld")(type "KiCad")(uri "${KIPRJMOD}/handheld.kicad_sym")(options "")(descr "generated"))
+)

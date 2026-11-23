@@ -2,3 +2,8 @@
 *-backups/
 fp-info-cache
 .DS_Store
+hardware/kicad/*.dsn
+hardware/kicad/*.ses
+hardware/kicad/freerouting.log
+hardware/kicad/*.rpt
+hardware/fab/gerbers/

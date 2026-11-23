@@ -163,8 +163,9 @@ module cover() {
         // USB-C, centred on the top edge
         translate([USB_X, 0, USB_Z]) rotate([90, 0, 0]) linear_extrude(10, center = true)
             offset(r = 1.2) square([USB_W + 0.6 - 2.4, USB_H + 0.6 - 2.4], center = true);
-        // BOOT / RESET pinholes
-        for (b = [BOOT_BTN, RESET_BTN]) translate(concat(P(b[0], b[1]), [-30])) cylinder(d = 2.0, h = 25);
+        // BOOT / RESET: two small holes side by side in the right-hand side wall
+        for (y = [SIDE_BTN_Y[0], SIDE_BTN_Y[1]]) translate([PCB_W, -y, SIDE_BTN_Z])
+            rotate([0, 90, 0]) cylinder(d = 2.0, h = 2 * HUMP_SKIN + 1, center = true);
     }
 }
 
@@ -240,6 +241,8 @@ module pcb_model() {
     color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
         cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
     color("steelblue") translate([ESP_C[0] - ESP_W / 2, -ESP_L, -PCB_T - 3.1]) cube([ESP_W, ESP_L, 3.1]);  // upright, antenna at top
+    color("silver") for (y = [SIDE_BTN_Y[0], SIDE_BTN_Y[1]])                                                   // side buttons
+        translate([SIDE_BTN_PLUNGER_X - 0.84 - 2.55, -y - 2.25, -PCB_T - 3.4]) cube([2.55, 4.5, 3.4]);
     color("black") translate([0, 0, -PCB_T - 1.0]) linear_extrude(1.0)                                      // FPC connector
         rrect(FPC_CONN_MOUTH_X - 3.8, FPC_CONN_Y - 3.5, 3.8, 7.0, 0.2);
     color("silver") translate([USB_X - USB_W / 2, -7.3, -PCB_T - USB_H]) cube([USB_W, 7.3, USB_H]);

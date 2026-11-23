@@ -124,15 +124,19 @@ Z_BACK_MIN = -PCB_T - HUMP_DEPTH - HUMP_SKIN
 ESP_W, ESP_L = 18.0, 25.5
 # ESP32-S3-WROOM-1 upright (long side vertical), antenna flush with the TOP
 # edge on its straight part, left of the USB-C.
-ESP_C = (CORNER_R + 1.2 + ESP_W / 2, ESP_L / 2)
+ESP_C = (27.3, ESP_L / 2)          # >= 4.5 mm clear of the top-left screw standoff
 USB_X = AXIS_X                     # USB-C centred on the TOP edge
 USB_W, USB_H = 8.94, 3.26
 USB_Z = -PCB_T - USB_H / 2
 # 503450 (~1000 mAh) standing upright right of the ESP32, leads at the bottom.
-BATTERY = dict(x0=35.0, y0=9.5, w=34.0, h=50.0, t=5.0)
-BATT_CONN = (73.5, 42.0)           # JST-PH right of the pack, below the FPC connector
-BOOT_BTN = (AXIS_X - 30.0, 50.0)   # SMD tacts under the cover, reached via pinholes
-RESET_BTN = (AXIS_X + 30.0, 50.0)
+BATTERY = dict(x0=38.5, y0=9.5, w=34.0, h=50.0, t=5.0)
+BATT_CONN = (77.0, 50.5)           # JST-PH right of the pack, clear of the standoff + side buttons
+# BOOT + RESET: Alps SKRTLAE010 right-angle (side-push) SMD tacts on the back at
+# the right-hand edge, below the FPC slot.  Plungers poke into two small holes
+# in the cover's side wall, recessed: press with a pin.
+SIDE_BTN_Y = (41.5, 47.0)          # (BOOT, RESET)
+SIDE_BTN_PLUNGER_X = PCB_W - 0.6   # plunger tip, inside the cover's side-wall hole
+SIDE_BTN_Z = -PCB_T - 1.7          # plunger centre height
 
 # --------------------------------------------------------------------------
 # Screws: M2 ISO 7380 hex-socket button heads, all inserted from the BACK, into

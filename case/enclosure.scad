@@ -176,7 +176,6 @@ module dpad_cap() {
     top = Z_TOP + PROTRUDE;
     difference() {
         dpad_cap_solid();
-        translate(concat(P(DPAD_C[0], DPAD_C[1]), [top + 4.75])) sphere(r = 5, $fn = 40);
         // thumb dimples near the tip of each arm
         for (k = [[0, -1], [0, 1], [-1, 0], [1, 0]])
             translate(concat(P(DPAD_C[0] + k[0] * (DPAD_SPAN / 2 - 3.2), DPAD_C[1] + k[1] * (DPAD_SPAN / 2 - 3.2)),

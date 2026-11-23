@@ -117,7 +117,7 @@ PCB_H = round(GLASS_Y1 + 34.7, 2)
 # Back-side parts that matter mechanically
 # --------------------------------------------------------------------------
 ESP_W, ESP_L = 18.0, 25.5
-ESP_C = (ESP_L / 2, GLASS_Y0 + 11.0)  # module centre; antenna end flush with LEFT edge
+ESP_C = (ESP_L / 2, GLASS_Y0 + 6.0)   # module centre; antenna end flush with LEFT edge
 ESP_ANT_LEN = 6.5
 
 USB_X = AXIS_X                     # USB-C centred on the bottom edge, back side
@@ -130,19 +130,20 @@ PWR_SW_Z = -PCB_T - 0.75
 BOOT_BTN = (AXIS_X - 8.0, GLASS_Y1 + 11.7)    # small SMD tacts, poked through the back
 RESET_BTN = (AXIS_X + 8.0, GLASS_Y1 + 11.7)
 
-BATTERY = dict(x0=AXIS_X - 13.0, y0=GLASS_Y0 + 6.0, w=40.0, h=30.0, t=5.0)   # 503040 LiPo
+BATTERY = dict(x0=AXIS_X - 15.0, y0=GLASS_Y0 + 0.5, w=30.0, h=40.0, t=5.0)   # 503040 LiPo, portrait, leads down
+BATT_CONN = (AXIS_X, BATTERY["y0"] + BATTERY["h"] + 3.5)   # JST-PH, just below the pack, inside the hump
 
 # Screws: four M2 in the corners (top ones sit in the margin above the glass).
 MOUNT_HOLES = [(AXIS_X - 37.6, 2.5), (AXIS_X + 37.6, 2.5),
                (AXIS_X - 37.6, PCB_H - 3.5), (AXIS_X + 37.6, PCB_H - 3.5)]
 MOUNT_HOLE_D = 2.2
 
-# "Shrink-wrapped" back: required depth below the PCB bottom, per zone.
-BACK_DEEP = 6.2                    # battery (5.0) + tape + margin, display half
-BACK_DEEP_Y1 = GLASS_Y1 + 0.5      # deep zone spans y 0..this
-BACK_THIN = 2.4                    # grip: trimmed THT leads, 0603s, 1.5 mm tacts
-USB_BUMP = (AXIS_X - 9.0, PCB_H - 11.0, 18.0, 11.0)   # x0, y0, w, h of the USB bulge
-USB_BUMP_DEPTH = 4.2
+# Back: flat and thin everywhere, plus one centred "camera-bump" style hump
+# that houses the battery and its connector.
+BACK_THIN = 3.8                    # ESP32 module (3.1) / USB-C (3.26) + margin
+BACK_DEEP = 6.2                    # inside the hump: battery (5.0) + tape + margin
+HUMP = (AXIS_X - 16.5, BATTERY["y0"] - 1.0, 33.0, BATT_CONN[1] + 4.5 - (BATTERY["y0"] - 1.0))  # inner x0,y0,w,h
+HUMP_R = 6.0                       # plan-view corner radius of the hump
 BACK_CLEARANCE = BACK_DEEP
 
 

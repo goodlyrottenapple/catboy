@@ -37,7 +37,7 @@ BOSS_D      = 5.0;
 FACE_IN_DISP = DISPLAY_Z1 + 0.1;
 FACE_IN_CTRL = SW_PLUNGER_TOP + FLANGE_T + 0.1;
 Z_TOP        = FACE_IN_CTRL + FACE_T;
-Z_BACK_MIN   = -PCB_T - BACK_DEEP - BACK_T;          // deepest point of the back
+Z_BACK_MIN   = -PCB_T - BACK_DEEP - BACK_T;          // bottom of the hump
 CTRL_ZONE_Y  = GLASS_Y1 + 1.5;
 CASE_Y1      = PCB_H + CLR + WALL;
 
@@ -89,6 +89,7 @@ module front_shell() {
         }
         for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-1]))
             cylinder(d = SCREW_PILOT, h = FACE_IN_DISP - 0.4);
+        side_openings();
         // display window: rounded corners, bevelled outward
         win_w = ACTIVE_W + 2 * WIN_MARGIN;
         win_h = ACTIVE_H + 2 * WIN_MARGIN;
@@ -110,8 +111,10 @@ module front_shell() {
     }
 }
 
-// ---- back shell: shrink-wrapped ----------------------------------------------------
-// A slab hanging below the PCB plane with a quarter-round edge of radius r.
+// ---- back shell: flat, thin back + centred "camera bump" hump ----------------------
+HUMP_EDGE_R = 1.0;    // fillet on the hump's top edge
+
+// A slab hanging below the PCB plane with a quarter-round bottom edge of radius r.
 module rounded_slab(depth, r) {
     hull() {
         translate([0, 0, -PCB_T - 0.01]) linear_extrude(0.01) children();
@@ -120,28 +123,19 @@ module rounded_slab(depth, r) {
                 linear_extrude(0.01) offset(delta = -r * (1 - cos(a))) children();
     }
 }
-module deep_band() { rrect(-50, -50, 300, BACK_DEEP_Y1 + 50, 0.01); }
-module usb2d(g)    { rrect(USB_BUMP[0] - g, USB_BUMP[1] - g, USB_BUMP[2] + 2 * g, USB_BUMP[3] + 30, 2 + g); }
+module hump2d(g) { rrect(HUMP[0] - g, HUMP[1] - g, HUMP[2] + 2 * g, HUMP[3] + 2 * g, HUMP_R + g); }
 
 module back_volume(skin) {      // skin = 0 -> cavity, skin = BACK_T -> outer
-    r = BACK_EDGE_R - (BACK_T - skin);
     g = skin > 0 ? WALL : 0;
-    hull() {
-        rounded_slab(BACK_THIN + skin, r) offset(delta = g) inner2d();
-        rounded_slab(BACK_DEEP + skin, r) intersection() { offset(delta = g) inner2d(); deep_band(); }
-    }
-    // USB-C bulge, blended into the wedge
-    hull() {
-        rounded_slab(USB_BUMP_DEPTH + skin, r) intersection() { offset(delta = g) inner2d(); usb2d(g); }
-        rounded_slab(0.3, 0.2) intersection() { offset(delta = g) inner2d(); usb2d(g + 6); }
-    }
+    rounded_slab(BACK_THIN + skin, BACK_EDGE_R - (BACK_T - skin)) offset(delta = g) inner2d();
+    rounded_slab(BACK_DEEP + skin, skin > 0 ? HUMP_EDGE_R : 0.3) hump2d(skin > 0 ? BACK_T : 0);
 }
 
 module back_shell() {
     difference() {
         union() {
             difference() {
-                intersection() { back_volume(BACK_T); translate([0, 0, -50]) linear_extrude(50 - PCB_T) outer2d(); }
+                back_volume(BACK_T);
                 back_volume(0);
                 translate([0, 0, -PCB_T - 0.02]) linear_extrude(2) inner2d();
             }
@@ -151,31 +145,24 @@ module back_shell() {
                 for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-30]))
                     cylinder(d = BOSS_D, h = 30 - PCB_T);
             }
-            // battery fence on the deep floor
-            translate([0, 0, -PCB_T - BACK_DEEP - 0.01]) linear_extrude(1.5) difference() {
-                rrect(BATTERY[0] - 1.6, BATTERY[1] - 1.6, BATTERY[2] + 3.2, BATTERY[3] + 3.2, 1);
-                rrect(BATTERY[0] - 0.4, BATTERY[1] - 0.4, BATTERY[2] + 0.8, BATTERY[3] + 0.8, 0.5);
-                rrect(BATTERY[0] + BATTERY[2] - 2, BATTERY[1] + 4, 6, BATTERY[3] - 8, 0.01); // wire exit
-            }
         }
         // screw clearance + counterbores from outside
         for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-40])) {
             cylinder(d = SCREW_CLR, h = 50);
-            cylinder(d = SCREW_HEAD, h = 40 - PCB_T - back_depth_at(h[1]) - BACK_T + 1.8);
+            cylinder(d = SCREW_HEAD, h = 40 - PCB_T - BACK_THIN - BACK_T + 1.6);
         }
-        // USB-C opening, bottom wall, centred
-        translate([USB_X, -PCB_H, USB_Z]) rotate([90, 0, 0]) linear_extrude(20, center = true)
-            offset(r = 1.2) square([USB_W + 0.6 - 2.4, USB_H + 0.6 - 2.4], center = true);
-        // power slide-switch lever, top wall, centred
-        translate([PWR_SW_X, 0, PWR_SW_Z]) cube([7.0, 20, 2.4], center = true);
+        side_openings();
         // BOOT / RESET pinholes
         for (b = [BOOT_BTN, RESET_BTN]) translate(concat(P(b[0], b[1]), [-30])) cylinder(d = 2.0, h = 25);
     }
 }
-// approximate local back depth (for counterbores): linear wedge below the deep band
-function back_depth_at(y) =
-    y <= BACK_DEEP_Y1 ? BACK_DEEP
-                      : BACK_DEEP + (BACK_THIN - BACK_DEEP) * (y - BACK_DEEP_Y1) / (PCB_H + CLR - BACK_DEEP_Y1);
+// USB-C (bottom, centred) and power switch (top, centred). They sit right
+// under the PCB, so the openings also notch the front shell's wall a little.
+module side_openings() {
+    translate([USB_X, -PCB_H, USB_Z]) rotate([90, 0, 0]) linear_extrude(20, center = true)
+        offset(r = 1.2) square([USB_W + 0.6 - 2.4, USB_H + 0.6 - 2.4], center = true);
+    translate([PWR_SW_X, 0, PWR_SW_Z]) cube([7.0, 20, 2.4], center = true);
+}
 
 // ---- caps --------------------------------------------------------------------------
 module dpad_cap() {
@@ -249,7 +236,7 @@ module pcb_dummy() {
     }
     color("silver") translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
     color("dimgray") for (s = SWITCH_POS) translate(concat(P(s[0], s[1]), [0])) translate([-3, -3, 0]) cube([6, 6, SW_BODY_H]);
-    color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.3 - BATTERY[4]])
+    color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
         cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
     color("steelblue") translate([0, -ESP_C[1] - ESP_W / 2, -PCB_T - 3.1]) cube([ESP_L, ESP_W, 3.1]);
 }

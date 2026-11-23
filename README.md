@@ -26,6 +26,11 @@ docs/img/          <- renders
 
 ## Regenerating
 
+Everything for the board, in one go (≈2 min; auto-routes with Freerouting):
+```sh
+FREEROUTING=/path/to/freerouting-2.5.0.jar hardware/build.sh
+```
+Step by step:
 ```sh
 KPY=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
 cd hardware
@@ -33,8 +38,10 @@ python3 layout.py                 # dimensions -> case/layout.scad, layout.json 
 $KPY gen_pcb.py                   # placed board, pours, stitching vias, keep-outs
 python3 gen_sch.py                # schematic (+ ERC-clean symbol library)
 $KPY route.py export              # -> kicad/handheld.dsn
-java -jar freerouting-2.1.0.jar -de kicad/handheld.dsn -do kicad/handheld.ses -mp 60 -inc GND --gui.enabled=false
+java -jar freerouting-2.5.0.jar -de kicad/handheld.dsn -do kicad/handheld.ses -inc GND \
+     --router.max_passes=150 --router.automatic_neckdown=false --gui.enabled=false
 $KPY route.py import              # tracks in, zones filled
+python3 cleanup.py                # drop any boxed-in GND stitching via, refill, DRC
 python3 make_fab.py               # -> fab/
 ```
 Then export the STLs from `case/enclosure.scad` (`-D 'part="front"'` etc.).
@@ -56,11 +63,11 @@ Then export the STLs from `case/enclosure.scad` (`-D 'part="front"'` etc.).
 | Buttons (hand-solder) | 7× Omron B3FS-1000P (B3FS-1002P = stiffer) | C271750 |
 
 GPIO: LCD SCLK 12, SI 11, SCS 10, EXTCOMIN 9, DISP 8 · buttons UP 4, DOWN 5,
-LEFT 6, RIGHT 7, A 15, B 16, MENU 17 (active low, use internal pull-ups) ·
+LEFT 6, RIGHT 7, A 15, B 16, HOME 17 (active low, use internal pull-ups) ·
 I2C SDA 1, SCL 2, fuel-gauge ALRT 13 · VBUS sense 14 (½ divider) · USB D-/D+
 19/20 · UART TX/RX 43/44 on test pads. GPIO35–37 are taken by the octal PSRAM.
 
-There is no power switch: the firmware should deep-sleep and wake on MENU
+There is no power switch: the firmware should deep-sleep and wake on HOME
 (the display keeps its image).  Unplug the battery for storage.
 
 Display notes: 5 V for VDD/VDDA/EXTMODE from the boost, 3.3 V logic straight

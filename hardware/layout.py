@@ -77,8 +77,8 @@ DPAD_OFFSET = 7.0
 DPAD_SPAN = 22.0
 DPAD_ARM_W = 8.0
 AB_C = (AXIS_X + CTRL_DX, CTRL_Y)
-BTN_A = (AB_C[0] + 6.0, AB_C[1] - 4.5)
-BTN_B = (AB_C[0] - 6.0, AB_C[1] + 4.5)
+BTN_A = (AB_C[0] + 6.0, AB_C[1] - 3.5)
+BTN_B = (AB_C[0] - 6.0, AB_C[1] + 3.5)
 BTN_AB_D = 10.0
 BTN_MENU = (AXIS_X, GLASS_Y1 + 6.2)
 BTN_MENU_D = 6.0
@@ -122,19 +122,23 @@ Z_BACK_MIN = -PCB_T - HUMP_DEPTH - HUMP_SKIN
 
 # Everything on the PCB back lives inside the cover:
 ESP_W, ESP_L = 18.0, 25.5
-ESP_C = (ESP_L / 2, 27.0)          # antenna flush with the LEFT edge (straight part)
+# ESP32-S3-WROOM-1 upright (long side vertical), antenna flush with the TOP
+# edge on its straight part, left of the USB-C.
+ESP_C = (CORNER_R + 1.2 + ESP_W / 2, ESP_L / 2)
 USB_X = AXIS_X                     # USB-C centred on the TOP edge
 USB_W, USB_H = 8.94, 3.26
 USB_Z = -PCB_T - USB_H / 2
-BATTERY = dict(x0=26.5, y0=9.0, w=50.0, h=34.0, t=5.0)   # 503450 ~1000 mAh
-BATT_CONN = (70.0, 48.5)           # JST-PH below the pack's right end
-BOOT_BTN = (AXIS_X - 8.0, 52.0)    # SMD tacts under the cover, reached via pinholes
-RESET_BTN = (AXIS_X + 8.0, 52.0)
+# 503450 (~1000 mAh) standing upright right of the ESP32, leads at the bottom.
+BATTERY = dict(x0=35.0, y0=9.5, w=34.0, h=50.0, t=5.0)
+BATT_CONN = (73.5, 42.0)           # JST-PH right of the pack, below the FPC connector
+BOOT_BTN = (AXIS_X - 30.0, 50.0)   # SMD tacts under the cover, reached via pinholes
+RESET_BTN = (AXIS_X + 30.0, 50.0)
 
 # --------------------------------------------------------------------------
-# Screws: M2 ISO 7380 hex-socket button heads from the FRONT (flush in
-# counterbores).  Four go into M2 nuts embedded in the back cover (pause the
-# print), two (bottom corners) into plain M2 nuts on the exposed PCB back.
+# Screws: M2 ISO 7380 hex-socket button heads, all inserted from the BACK, into
+# M2 hex nuts embedded in the front shell's columns (pause the print).  The
+# front face has no holes.  Four pass through the back cover (flush in
+# counterbores), two (bottom corners) go straight in from the exposed PCB back.
 # --------------------------------------------------------------------------
 # Positions follow CORNER_R: each screw sits as deep into its corner as the
 # embedded nut allows (nut centre <= CORNER_R - SCREW_INSET from the arc centre).
@@ -147,8 +151,9 @@ def _into_corner(y, arc_cy):
     return round(CORNER_R - math.sqrt(max(r * r - (y - arc_cy) ** 2, 0.0)), 3)
 
 
-_y_top = round(GLASS_Y0 - 3.4, 3)                        # just above the glass
-_y_mid = 58.0                                            # just below the glass, above the controls
+COLUMN_R = 3.4           # front-shell nut column radius
+_y_top = round(GLASS_Y0 - COLUMN_R - 0.2, 3)             # just above the glass
+_y_mid = round(GLASS_Y1 + COLUMN_R + 0.2, 3)             # just below the glass
 _d = (CORNER_R - SCREW_INSET) / math.sqrt(2)             # bottom corners: on the diagonal
 _x_top = _into_corner(_y_top, CORNER_R)
 _x_mid = _into_corner(_y_mid, HUMP_Y1 - CORNER_R)
@@ -174,10 +179,17 @@ def _check():
     for (x, y), (cx, cy) in zip(SCREWS_COVER + SCREWS_BOTTOM, arcs):
         d = math.hypot(x - cx, y - cy)
         assert d <= R - SCREW_INSET + 0.01, f"screw {(x, y)} too close to its corner ({d:.2f})"
-    # screw columns (r 2.2) clear of the glass
+    # nut columns clear of the glass and of the button caps (flange r = d/2 + 1.2)
     for (x, y) in MOUNT_HOLES:
-        clear = x + 2.2 < GLASS_X0 or x - 2.2 > GLASS_X1 or y + 2.2 < GLASS_Y0 or y - 2.2 > GLASS_Y1
+        clear = x + COLUMN_R < GLASS_X0 or x - COLUMN_R > GLASS_X1 or \
+            y + COLUMN_R < GLASS_Y0 or y - COLUMN_R > GLASS_Y1
         assert clear, f"screw {(x, y)} hits the glass"
+        for (bx, by), d in ((BTN_A, BTN_AB_D), (BTN_B, BTN_AB_D), (BTN_MENU, BTN_MENU_D)):
+            assert math.hypot(x - bx, y - by) > COLUMN_R + d / 2 + 1.2 + 0.1, f"screw {(x, y)} hits a cap"
+        assert not (abs(x - DPAD_C[0]) < DPAD_SPAN / 2 + 1.2 + COLUMN_R and
+                    abs(y - DPAD_C[1]) < DPAD_ARM_W / 2 + 1.2 + COLUMN_R), "screw hits the d-pad"
+        assert not (abs(x - DPAD_C[0]) < DPAD_ARM_W / 2 + 1.2 + COLUMN_R and
+                    abs(y - DPAD_C[1]) < DPAD_SPAN / 2 + 1.2 + COLUMN_R), "screw hits the d-pad"
 
 
 def export():

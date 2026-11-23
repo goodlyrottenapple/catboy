@@ -25,27 +25,31 @@ FLANGE_W    = 1.2;
 PROTRUDE    = 1.6;    // caps stand proud of the face by this much
 WIN_MARGIN  = 0.5;
 WIN_DRAFT   = 30;
-// M2 x 10 (front shell + cover) / M2 x 8 (bottom corners) ISO 7380 button head
+// Screws go in from the BACK: M2 x 12 through the cover, M2 x 6 at the bottom
+// corners (ISO 7380 hex-socket button head), into M2 nuts embedded in the
+// front shell's columns.  The front face has no holes.
 SCREW_CLR   = 2.4;
-SCREW_HEAD  = 4.2;
+SCREW_HEAD  = 4.2;    // counterbore in the cover's back (button head is 3.5)
 HEAD_RECESS = 1.3;
-COLUMN_D    = 4.4;    // front-shell screw column down to the PCB
-STANDOFF_D  = 6.8;    // cover standoff that holds the nut
+COLUMN_D    = 2 * COLUMN_R;   // front-shell nut column, down to the PCB
+STANDOFF_D  = 6.8;    // cover standoff, PCB back to cover skin
 NUT_AF      = 4.2;    // M2 nut 4.0 AF + clearance
 NUT_H       = 1.8;    // nut 1.6 + clearance
-NUT_TOP_Z   = -PCB_T - 1.2;
+NUT_Z0      = 1.0;    // pocket floor height above the PCB front
+BLIND_TOP   = Z_TOP - 0.7;    // screw tip relief stops 0.7 mm under the face
 
 FACE_IN_DISP = DISPLAY_Z1 + 0.1;
 CTRL_ZONE_Y  = GLASS_Y1 + 1.5;
-NUT_PAUSE_Z  = NUT_TOP_Z - Z_BACK_MIN;   // print height (cover printed back-face down)
-echo(str("COVER: pause the print at Z = ", NUT_PAUSE_Z,
-         " mm (before the layer that closes the nut pockets) and drop in 4x M2 nuts"));
+NUT_PAUSE_Z  = Z_TOP - NUT_Z0;           // print height (front shell printed face down)
+echo(str("FRONT SHELL: pause the print at Z = ", NUT_PAUSE_Z,
+         " mm (before the layer that closes the nut pockets) and drop in 6x M2 nuts"));
 
 function P(x, y) = [x, -y];
 
 // ---- 2D outlines (board coords, y down) -------------------------------------------
 module rrect(x0, y0, w, h, r) {
-    translate([x0, -(y0 + h)]) offset(r = r) offset(delta = -r) square([w, h]);
+    rr = min(r, min(w, h) / 2 - 0.001);   // never let the inset collapse the shape
+    translate([x0, -(y0 + h)]) offset(r = rr) offset(delta = -rr) square([w, h]);
 }
 module outline2d() { rrect(0, 0, PCB_W, PCB_H, CORNER_R); }          // device == PCB
 module cavity2d()  { offset(delta = -WALL) outline2d(); }
@@ -104,10 +108,11 @@ module front_shell() {
                 }
               } }
         }
-        // screws: clearance + flush counterbore
+        // embedded nuts: closed pocket, screw hole from the PCB side, blind
+        // tip relief that stops short of the face (no holes on the front)
         for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) {
-            translate([0, 0, -1]) cylinder(d = SCREW_CLR, h = 20);
-            translate([0, 0, Z_TOP - HEAD_RECESS]) cylinder(d = SCREW_HEAD, h = 5);
+            translate([0, 0, NUT_Z0]) cylinder(d = NUT_AF / cos(30), h = NUT_H, $fn = 6);
+            translate([0, 0, -1]) cylinder(d = SCREW_CLR, h = BLIND_TOP + 1);
         }
         // display window: rounded corners, bevelled outward
         win_w = ACTIVE_W + 2 * WIN_MARGIN;
@@ -150,10 +155,10 @@ module cover() {
                 rrect(BATTERY[0] + BATTERY[2] - 10, BATTERY[1] + BATTERY[3] - 1, 10, 4, 0.01); // leads
             }
         }
-        // embedded nuts: closed pockets; pause at NUT_PAUSE_Z, insert, resume
+        // screws from the back: clearance + flush counterbore for the head
         for (h = SCREWS_COVER) translate(concat(P(h[0], h[1]), [0])) {
-            translate([0, 0, NUT_TOP_Z - NUT_H]) cylinder(d = NUT_AF / cos(30), h = NUT_H, $fn = 6);
-            translate([0, 0, NUT_TOP_Z - NUT_H - 0.8]) cylinder(d = SCREW_CLR, h = 10);
+            translate([0, 0, -30]) cylinder(d = SCREW_CLR, h = 40);
+            translate([0, 0, Z_BACK_MIN - 1]) cylinder(d = SCREW_HEAD, h = 1 + HEAD_RECESS);
         }
         // USB-C, centred on the top edge
         translate([USB_X, 0, USB_Z]) rotate([90, 0, 0]) linear_extrude(10, center = true)
@@ -234,9 +239,12 @@ module pcb_model() {
     color("dimgray") for (s = SWITCH_POS) translate(concat(P(s[0], s[1]), [0])) translate([-3, -3, 0]) cube([6, 6, SW_PLUNGER_TOP]);
     color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
         cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
-    color("steelblue") translate([0, -ESP_C[1] - ESP_W / 2, -PCB_T - 3.1]) cube([ESP_L, ESP_W, 3.1]);
+    color("steelblue") translate([ESP_C[0] - ESP_W / 2, -ESP_L, -PCB_T - 3.1]) cube([ESP_W, ESP_L, 3.1]);  // upright, antenna at top
+    color("black") translate([0, 0, -PCB_T - 1.0]) linear_extrude(1.0)                                      // FPC connector
+        rrect(FPC_CONN_MOUTH_X - 3.8, FPC_CONN_Y - 3.5, 3.8, 7.0, 0.2);
     color("silver") translate([USB_X - USB_W / 2, -7.3, -PCB_T - USB_H]) cube([USB_W, 7.3, USB_H]);
-    color("silver") for (h = SCREWS_BOTTOM) translate(concat(P(h[0], h[1]), [-PCB_T - 1.6])) cylinder(d = 4.6, h = 1.6, $fn = 6);
+    // button-head screws at the bottom corners, heads on the bare PCB back
+    color("silver") for (h = SCREWS_BOTTOM) translate(concat(P(h[0], h[1]), [-PCB_T - 1.3])) cylinder(d1 = 2.6, d2 = 3.5, h = 1.3);
 }
 module caps() { dpad_cap(); round_cap(BTN_A, BTN_AB_D); round_cap(BTN_B, BTN_AB_D); round_cap(BTN_MENU, BTN_MENU_D); }
 
@@ -251,6 +259,7 @@ else if (part == "btn_ab")   { to_bed(BTN_A, SW_PLUNGER_TOP) round_cap(BTN_A, BT
 else if (part == "btn_menu") to_bed(BTN_MENU, SW_PLUNGER_TOP) round_cap(BTN_MENU, BTN_MENU_D);
 else if (part == "display_bed") display_bed();
 else if (part == "fpc_jig")  translate([0, 0, PCB_T + 1]) fpc_jig();
+else if (part == "board")    pcb_model();
 else if (part == "closed")   { pcb_model(); color("#2f7a7a") front_shell(); color("#2f7a7a") cover(); color("orange") caps(); color("white") display_bed(); }
 else {
     pcb_model();

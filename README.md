@@ -51,20 +51,20 @@ Then export the STLs from `case/enclosure.scad` (`-D 'part="front"'` etc.).
 | Block | Part | JLC |
 |---|---|---|
 | MCU | ESP32-S3-WROOM-1-N16R8 (antenna at the top edge, keep-out on both layers) | C2913202 |
-| USB-C (top edge) + ESD | TYPE-C-31-M-12, USBLC6-2SC6, 2× 5.1k CC | C165948, C7519 |
-| Charger | MCP73831, 500 mA (R3 = 2k) | C424093 |
+| USB-C (top edge) + ESD | TYPE-C-31-M-12, SRV05-4 (preferred), 2× 5.1k CC | C165948, C85364 |
+| Charger | TP4054, ~420 mA (R3 = 2.4k) — JLC preferred | C32574 |
 | Power path | B5819W (USB → system), AO3401A (battery → system) | C8598, C15127 |
 | 3.3 V | AP2112K-3.3, 600 mA | C51118 |
 | LCD 5 V | ME2108A50 boost + 22 µH FNR3015S220MT + SS14 | C14839, C167761, C2480 |
 | LCD connector | Hirose FH34SRJ-10S-0.5SH (on the back, by the FPC slot) | C324723 |
-| Fuel gauge | MAX17048 (I2C 0x36) | C2682616 |
+| Battery voltage | 100k/100k divider → GPIO1 (ADC1_CH0), ~21 µA drain | basic |
 | Battery | JST-PH 2-pin, 503450 LiPo (~1000 mAh) | C295747 |
 | BOOT / RESET | Alps SKRTLAE010 side-push, right edge of the cover | C110293 |
 | Buttons (hand-solder) | 7× Omron B3FS-1000P (B3FS-1002P = stiffer) | C271750 |
 
 GPIO: LCD SCLK 12, SI 11, SCS 10, EXTCOMIN 9, DISP 8 · buttons UP 4, DOWN 5,
 LEFT 6, RIGHT 7, A 15, B 16, HOME 17 (active low, use internal pull-ups) ·
-I2C SDA 1, SCL 2, fuel-gauge ALRT 13 · VBUS sense 14 (½ divider) · USB D-/D+
+battery voltage GPIO1 (½ divider, ADC) · VBUS sense 14 (½ divider) · USB D-/D+
 19/20 · UART TX/RX 43/44 on test pads. GPIO35–37 are taken by the octal PSRAM.
 
 There is no power switch: the firmware should deep-sleep and wake on HOME

@@ -277,7 +277,7 @@ def main():
         v.SetNet(gnd); board.Add(v)
 
     # vias inside the thermal pads the pour can't reach (ESP32 EP, fuel gauge EP)
-    for ref, num, k in (("U6", "41", (0, 4, 8)), ("U4", "9", (0,))):
+    for ref, num, k in (("U6", "41", (0, 4, 8)),):
         pads = sorted(pads_named(fps[ref], {num}), key=lambda q: (q.GetPosition().x, q.GetPosition().y))
         for i in k:
             q = pads[i].GetPosition()

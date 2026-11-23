@@ -21,7 +21,7 @@ C0603 = (f"{KI}/Capacitor_SMD.pretty", "C_0603_1608Metric")
 C0805 = (f"{KI}/Capacitor_SMD.pretty", "C_0805_2012Metric")
 TP = (f"{KI}/TestPoint.pretty", "TestPoint_Pad_D1.5mm")
 
-LCSC_R = {"10k": "C25804", "5.1k": "C23186", "100k": "C25803", "2k": "C22975", "4.7k": "C23162"}
+LCSC_R = {"10k": "C25804", "5.1k": "C23186", "100k": "C25803", "2k": "C22975", "2.4k": "C22940", "4.7k": "C23162"}
 LCSC_C = {"100nF": "C14663", "1uF": "C15849", "4.7uF": "C19666", "10uF": "C19702", "22uF": "C45783"}
 
 PARTS = []
@@ -52,16 +52,16 @@ part("J1", "USB-C", (LC, "USB-C_SMD-TYPE-C-31-M-12_1"), "C165948", "B", AX, 0, o
      desc="USB-C receptacle, centred on the top edge")
 R("R1", "5.1k", 37.6, 2.6, "CC1", "GND", rot=90)
 R("R2", "5.1k", 49.8, 8.3, "CC2", "GND", rot=90)   # right of the USB-C, next to the CC2 escape via
-part("U1", "USBLC6-2SC6", (LC, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"), "C7519", "B", 33.0, 5.0, rot=90,
-     pads={"1": "USB_DP", "6": "USB_DP", "3": "USB_DN", "4": "USB_DN", "2": "GND", "5": "VBUS"},
-     desc="USB ESD protection")
+part("U1", "SRV05-4", (LC, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"), "C85364", "B", 33.0, 5.0, rot=90,
+     pads={"1": "USB_DP", "3": "USB_DN", "2": "GND", "5": "VBUS", "4": "", "6": ""},
+     desc="USB ESD protection (JLC preferred part)")
 
 # ---------------------------------------------------------------- charger + power path
 C("C1", "4.7uF", 29.6, 2.6, "VBUS", rot=90)
-part("U2", "MCP73831", (LC, "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL"), "C424093", "B", 26.0, 5.0, rot=90,
+part("U2", "TP4054", (LC, "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL"), "C32574", "B", 26.0, 5.0, rot=90,
      pads={"1": "", "2": "GND", "3": "VBAT", "4": "VBUS", "5": "PROG"},
-     desc="Li-ion charger, 500 mA (R3 = 2k)")
-R("R3", "2k", 22.6, 2.6, "PROG", "GND", rot=90)
+     desc="Li-ion charger, ~420 mA (R3 = 2.4k; JLC preferred part)")
+R("R3", "2.4k", 22.6, 2.6, "PROG", "GND", rot=90)
 C("C2", "4.7uF", 22.6, 6.6, "VBAT", rot=90)
 part("D2", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 55.0, 29.0,
      pads={"2": "VBUS", "1": "VSYS"}, desc="power path: USB -> system")
@@ -80,8 +80,8 @@ ESP = {"1": "GND", "40": "GND", "41": "GND", "2": "3V3", "3": "EN",
        "4": "BTN_UP", "5": "BTN_DOWN", "6": "BTN_LEFT", "7": "BTN_RIGHT",
        "8": "BTN_A", "9": "BTN_B", "10": "BTN_MENU", "12": "LCD_DISP",
        "13": "USB_DN", "14": "USB_DP", "17": "LCD_EXTCOMIN", "18": "LCD_SCS",
-       "19": "LCD_SI", "20": "LCD_SCLK", "21": "FG_ALRT", "22": "VBUS_SENSE",
-       "27": "BOOT", "36": "UART_RX", "37": "UART_TX", "38": "I2C_SCL", "39": "I2C_SDA"}
+       "19": "LCD_SI", "20": "LCD_SCLK", "22": "VBUS_SENSE",
+       "27": "BOOT", "36": "UART_RX", "37": "UART_TX", "39": "VBAT_SENSE"}
 part("U6", "ESP32-S3-WROOM-1-N16R8", (LC, "WIRELM-SMD_ESP32-S3-WROOM-1"), "C2913202", "B",
      L["ESP_C"][0], 0, orient="esp_antenna_top", pads=ESP,
      desc="ESP32-S3, 16 MB flash, 8 MB octal PSRAM (GPIO35-37 unavailable)")
@@ -120,13 +120,10 @@ part("J2", "FH34SRJ-10S-0.5SH", (LC, "FFC-SMD_10P-P0.50_FH34SRJ-10S-0.5SH"), "C3
 part("J3", "BATT", (LC, "CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN"), "C295747", "B",
      L["BATT_CONN"][0], L["BATT_CONN"][1], orient="jst_open_left",
      pads={"1": "VBAT", "2": "GND"}, desc="JST-PH battery: pin 1 = +  (CHECK YOUR PACK'S POLARITY)")
-part("U4", "MAX17048", (LC, "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"), "C2682616", "B", 60.0, 41.0,
-     pads={"1": "GND", "2": "VBAT", "3": "VBAT", "4": "GND", "5": "FG_ALRT", "6": "GND",
-           "7": "I2C_SCL", "8": "I2C_SDA", "9": "GND"}, desc="fuel gauge (I2C 0x36)")
-C("C5", "1uF", 60.0, 44.2, "VBAT")
-R("R6", "4.7k", 56.0, 38.0, "I2C_SDA", "3V3", rot=90)
-R("R7", "4.7k", 57.8, 38.0, "I2C_SCL", "3V3", rot=90)
-R("R8", "10k", 63.6, 38.0, "FG_ALRT", "3V3", rot=90)
+# battery voltage: 1/2 divider into GPIO1 (ADC1_CH0), ~21 uA standing drain
+R("R6", "100k", 60.0, 39.0, "VBAT", "VBAT_SENSE", rot=90)
+R("R7", "100k", 61.8, 39.0, "VBAT_SENSE", "GND", rot=90)
+C("C5", "100nF", 63.6, 39.0, "VBAT_SENSE", rot=90)
 R("R11", "100k", 65.4, 41.0, "VBUS", "VBUS_SENSE", rot=90)
 R("R12", "100k", 65.4, 44.6, "VBUS_SENSE", "GND", rot=90)
 

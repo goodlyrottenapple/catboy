@@ -93,9 +93,12 @@ module front_shell() {
                 translate([0, 0, -1]) linear_extrude(FACE_IN_CTRL + 1)
                     intersection() { cavity2d(); rrect(-10, CTRL_ZONE_Y, PCB_W + 20, PCB_H, 0.01); }
             }
-            // screw columns, resting on the PCB
-            for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0]))
-                cylinder(d = COLUMN_D, h = FACE_IN_CTRL + 0.01);
+            // screw columns, resting on the PCB: full width around the nut,
+            // narrower above COLUMN_STEP_Z so they clear the edge of the glass
+            for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) {
+                cylinder(r = COLUMN_R, h = COLUMN_STEP_Z);
+                cylinder(r = COLUMN_TOP_R, h = FACE_IN_CTRL + 0.01);
+            }
             // display locating fence (open around the FPC on the right)
             translate([0, 0, DISPLAY_Z0 + 0.2]) linear_extrude(FACE_IN_DISP - DISPLAY_Z0 - 0.19)
               intersection() { cavity2d(); union() {
@@ -212,6 +215,7 @@ module display_bed() {
     linear_extrude(DISPLAY_BED_T) difference() {
         rrect(GLASS_X0 + 0.2, GLASS_Y0 + 0.2, GLASS_W - 0.4, GLASS_H - 0.4, 0.5);
         rrect(GLASS_X0 + 3.2, GLASS_Y0 + 3.2, GLASS_W - 6.4, GLASS_H - 6.4, 0.5);
+        for (h = MOUNT_HOLES) translate(P(h[0], h[1])) circle(r = COLUMN_R + 0.3);   // column notches
     }
 }
 

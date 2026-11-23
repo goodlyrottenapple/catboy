@@ -146,28 +146,19 @@ SIDE_BTN_Z = -PCB_T - 1.7          # plunger centre height
 # front face has no holes.  Four pass through the back cover (flush in
 # counterbores), two (bottom corners) go straight in from the exposed PCB back.
 # --------------------------------------------------------------------------
-# Positions follow CORNER_R: each screw sits as deep into its corner as the
-# embedded nut allows (nut centre <= CORNER_R - SCREW_INSET from the arc centre).
+# Every screw sits on its corner's 45-degree diagonal, i.e. the same distance
+# SCREW_EDGE from both edges of the part it holds (cover corners and the PCB's
+# bottom corners), as deep as the embedded nut allows: nut centre at
+# CORNER_R - SCREW_INSET from the corner arc's centre.
 SCREW_INSET = 3.6
-
-
-def _into_corner(y, arc_cy):
-    """x of a screw at height y, pushed into the left arc centred at (R, arc_cy)."""
-    r = CORNER_R - SCREW_INSET
-    return round(CORNER_R - math.sqrt(max(r * r - (y - arc_cy) ** 2, 0.0)), 3)
-
-
-COLUMN_R = 3.4           # front-shell nut column radius
-_y_top = round(GLASS_Y0 - COLUMN_R - 0.2, 3)             # just above the glass
-_y_mid = round(GLASS_Y1 + COLUMN_R + 0.2, 3)             # just below the glass
-_d = (CORNER_R - SCREW_INSET) / math.sqrt(2)             # bottom corners: on the diagonal
-_x_top = _into_corner(_y_top, CORNER_R)
-_x_mid = _into_corner(_y_mid, HUMP_Y1 - CORNER_R)
-_x_bot = round(CORNER_R - _d, 3)
-_y_bot = round(PCB_H - CORNER_R + _d, 3)
-SCREWS_COVER = [(_x_top, _y_top), (PCB_W - _x_top, _y_top),     # top corners
-                (_x_mid, _y_mid), (PCB_W - _x_mid, _y_mid)]     # cover's lower corners
-SCREWS_BOTTOM = [(_x_bot, _y_bot), (PCB_W - _x_bot, _y_bot)]
+COLUMN_R = 3.4           # front-shell nut column radius, from the PCB up to COLUMN_STEP_Z
+COLUMN_TOP_R = 2.2       # narrower above that, so it clears the glass edge
+COLUMN_STEP_Z = 3.0      # (nut pocket ceiling is 2.8; glass back is at DISPLAY_Z0)
+SCREW_EDGE = round(CORNER_R - (CORNER_R - SCREW_INSET) / math.sqrt(2), 3)
+_e = SCREW_EDGE
+SCREWS_COVER = [(_e, _e), (PCB_W - _e, _e),                              # cover top corners
+                (_e, HUMP_Y1 - _e), (PCB_W - _e, HUMP_Y1 - _e)]          # cover lower corners
+SCREWS_BOTTOM = [(_e, PCB_H - _e), (PCB_W - _e, PCB_H - _e)]             # PCB bottom corners
 MOUNT_HOLES = SCREWS_COVER + SCREWS_BOTTOM
 MOUNT_HOLE_D = 2.4
 
@@ -185,17 +176,18 @@ def _check():
     for (x, y), (cx, cy) in zip(SCREWS_COVER + SCREWS_BOTTOM, arcs):
         d = math.hypot(x - cx, y - cy)
         assert d <= R - SCREW_INSET + 0.01, f"screw {(x, y)} too close to its corner ({d:.2f})"
-    # nut columns clear of the glass and of the button caps (flange r = d/2 + 1.2)
+    # the narrow top of each column clears the glass (point-to-rectangle distance)
+    assert COLUMN_STEP_Z <= DISPLAY_Z0 - 0.1
     for (x, y) in MOUNT_HOLES:
-        clear = x + COLUMN_R < GLASS_X0 or x - COLUMN_R > GLASS_X1 or \
-            y + COLUMN_R < GLASS_Y0 or y - COLUMN_R > GLASS_Y1
-        assert clear, f"screw {(x, y)} hits the glass"
+        dx = max(GLASS_X0 - x, 0, x - GLASS_X1)
+        dy = max(GLASS_Y0 - y, 0, y - GLASS_Y1)
+        assert math.hypot(dx, dy) >= COLUMN_TOP_R + 0.25, f"screw {(x, y)} hits the glass"
+        # caps (flanges start above the column step, so the narrow radius applies)
         for (bx, by), d in ((BTN_A, BTN_AB_D), (BTN_B, BTN_AB_D), (BTN_MENU, BTN_MENU_D)):
-            assert math.hypot(x - bx, y - by) > COLUMN_R + d / 2 + 1.2 + 0.1, f"screw {(x, y)} hits a cap"
-        assert not (abs(x - DPAD_C[0]) < DPAD_SPAN / 2 + 1.2 + COLUMN_R and
-                    abs(y - DPAD_C[1]) < DPAD_ARM_W / 2 + 1.2 + COLUMN_R), "screw hits the d-pad"
-        assert not (abs(x - DPAD_C[0]) < DPAD_ARM_W / 2 + 1.2 + COLUMN_R and
-                    abs(y - DPAD_C[1]) < DPAD_SPAN / 2 + 1.2 + COLUMN_R), "screw hits the d-pad"
+            assert math.hypot(x - bx, y - by) > COLUMN_TOP_R + d / 2 + 1.2 + 0.1, f"screw {(x, y)} hits a cap"
+        for k, (sx, sy) in SWITCHES.items():   # switch bodies + pads (8 x 6 mm) vs the full column
+            ddx = max(abs(x - sx) - 4.8, 0); ddy = max(abs(y - sy) - 3.0, 0)
+            assert math.hypot(ddx, ddy) > COLUMN_R + 0.3, f"screw {(x, y)} hits {k}"
 
 
 def export():

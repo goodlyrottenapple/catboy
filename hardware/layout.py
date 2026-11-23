@@ -37,8 +37,8 @@ WALL = 1.4               # front-shell side wall (sits on the PCB perimeter)
 SLOT_GAP = 0.8           # glass edge -> slot
 SLOT_W = 1.6
 SLOT_TO_WALL = 0.2
-BEZEL_EXTRA = 0.3        # needed so the glass's top-right corner clears the R16 corner
-CORNER_R = 16.0          # outline corner radius (PCB, shells)
+BEZEL_EXTRA = 0.0        # widen all bezels if a bigger CORNER_R makes the glass hit the wall
+CORNER_R = 13.0          # outline corner radius (PCB, shells)
 
 _right = ACTIVE_CX_FROM_FPC_EDGE + SLOT_GAP + SLOT_W + SLOT_TO_WALL + BEZEL_EXTRA + WALL
 AXIS_X = _right
@@ -136,9 +136,27 @@ RESET_BTN = (AXIS_X + 8.0, 52.0)
 # counterbores).  Four go into M2 nuts embedded in the back cover (pause the
 # print), two (bottom corners) into plain M2 nuts on the exposed PCB back.
 # --------------------------------------------------------------------------
-SCREWS_COVER = [(11.5, 4.5), (PCB_W - 11.5, 4.5),          # top corners
-                (12.5, 58.0), (PCB_W - 12.5, 58.0)]        # cover's lower corners
-SCREWS_BOTTOM = [(11.5, PCB_H - 4.5), (PCB_W - 11.5, PCB_H - 4.5)]
+# Positions follow CORNER_R: each screw sits as deep into its corner as the
+# embedded nut allows (nut centre <= CORNER_R - SCREW_INSET from the arc centre).
+SCREW_INSET = 3.6
+
+
+def _into_corner(y, arc_cy):
+    """x of a screw at height y, pushed into the left arc centred at (R, arc_cy)."""
+    r = CORNER_R - SCREW_INSET
+    return round(CORNER_R - math.sqrt(max(r * r - (y - arc_cy) ** 2, 0.0)), 3)
+
+
+_y_top = round(GLASS_Y0 - 3.4, 3)                        # just above the glass
+_y_mid = 58.0                                            # just below the glass, above the controls
+_d = (CORNER_R - SCREW_INSET) / math.sqrt(2)             # bottom corners: on the diagonal
+_x_top = _into_corner(_y_top, CORNER_R)
+_x_mid = _into_corner(_y_mid, HUMP_Y1 - CORNER_R)
+_x_bot = round(CORNER_R - _d, 3)
+_y_bot = round(PCB_H - CORNER_R + _d, 3)
+SCREWS_COVER = [(_x_top, _y_top), (PCB_W - _x_top, _y_top),     # top corners
+                (_x_mid, _y_mid), (PCB_W - _x_mid, _y_mid)]     # cover's lower corners
+SCREWS_BOTTOM = [(_x_bot, _y_bot), (PCB_W - _x_bot, _y_bot)]
 MOUNT_HOLES = SCREWS_COVER + SCREWS_BOTTOM
 MOUNT_HOLE_D = 2.4
 
@@ -155,7 +173,7 @@ def _check():
             (R, PCB_H - R), (PCB_W - R, PCB_H - R)]
     for (x, y), (cx, cy) in zip(SCREWS_COVER + SCREWS_BOTTOM, arcs):
         d = math.hypot(x - cx, y - cy)
-        assert d <= R - 3.43, f"screw {(x, y)} too close to its corner ({d:.2f})"
+        assert d <= R - SCREW_INSET + 0.01, f"screw {(x, y)} too close to its corner ({d:.2f})"
     # screw columns (r 2.2) clear of the glass
     for (x, y) in MOUNT_HOLES:
         clear = x + 2.2 < GLASS_X0 or x - 2.2 > GLASS_X1 or y + 2.2 < GLASS_Y0 or y - 2.2 > GLASS_Y1

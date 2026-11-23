@@ -19,7 +19,7 @@ $fn = 48;
 // ---- tunables --------------------------------------------------------------
 FACE_T     = 1.4;     // front plate thickness over the controls
 BACK_T     = 1.4;     // back shell skin thickness
-OUTER_R    = 4.0;     // plan-view corner radius
+OUTER_R    = CASE_CORNER_R;  // plan-view corner radius (from layout.py)
 EDGE_R     = 1.0;     // rounding of the front edge
 BACK_EDGE_R = 3.0;    // rounding where the back meets the sides
 BTN_CLR    = 0.25;    // radial clearance around caps
@@ -47,7 +47,15 @@ function P(x, y) = [x, -y];
 module rrect(x0, y0, w, h, r) {
     translate([x0, -(y0 + h)]) offset(r = r) offset(delta = -r) square([w, h]);
 }
-module pcb2d()   { rrect(0, 0, PCB_W, PCB_H, PCB_CORNER_R); }
+module pcb2d() {   // left and right corners have different radii (FPC side)
+    difference() { pcb2d_outline(); for (x = TOP_TABS_X) rrect(x - TAB_W / 2, -1, TAB_W, TAB_NOTCH_D + 1, 0.01); }
+}
+module pcb2d_outline() {
+    union() {
+        intersection() { rrect(0, 0, PCB_W, PCB_H, PCB_CORNER_R_L); rrect(-1, -1, PCB_W / 2 + 1, PCB_H + 2, 0.01); }
+        intersection() { rrect(0, 0, PCB_W, PCB_H, PCB_CORNER_R_R); rrect(PCB_W / 2, -1, PCB_W, PCB_H + 2, 0.01); }
+    }
+}
 // cavity: CLR around the board, plus room on the right for the FPC wrap
 module inner2d() { rrect(-CLR, -CLR, PCB_W + CLR + FPC_WRAP_ROOM, PCB_H + 2 * CLR, OUTER_R - WALL); }
 module outer2d() { rrect(CASE_X0, CASE_Y0, CASE_X1 - CASE_X0, CASE_Y1 - CASE_Y0, OUTER_R); }
@@ -90,6 +98,9 @@ module front_shell() {
         for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-1]))
             cylinder(d = SCREW_PILOT, h = FACE_IN_DISP - 0.4);
         side_openings();
+        // pockets in the top wall that the back-shell tab hooks snap into
+        for (x = TOP_TABS_X) translate(concat(P(x, -CLR), [TAB_HOOK_Z0]))
+            translate([-(TAB_W - 0.4) / 2 - 0.2, -0.01, 0]) cube([TAB_W, TAB_HOOK + 0.2, TAB_HOOK_H + 0.3]);
         // display window: rounded corners, bevelled outward
         win_w = ACTIVE_W + 2 * WIN_MARGIN;
         win_h = ACTIVE_H + 2 * WIN_MARGIN;
@@ -112,7 +123,9 @@ module front_shell() {
 }
 
 // ---- back shell: flat, thin back + centred "camera bump" hump ----------------------
-HUMP_EDGE_R = 2.0;    // fillet on the plateau edges
+HUMP_EDGE_R = 1.5;    // fillet on the plateau's raised edge
+PLATEAU_INSET = 2.5;  // plateau inset from the top and side edges of the back
+PLATEAU_R = OUTER_R - PLATEAU_INSET;  // concentric with the body corners, same on all four
 
 // A slab hanging below the PCB plane with a quarter-round bottom edge of radius r.
 module rounded_slab(depth, r) {
@@ -123,18 +136,18 @@ module rounded_slab(depth, r) {
                 linear_extrude(0.01) offset(delta = -r * (1 - cos(a))) children();
     }
 }
-// full-width band: clipped to the case outline, so it runs edge to edge
-module hump2d(g, outline_grow) {
-    intersection() {
-        offset(delta = outline_grow) inner2d();
-        rrect(-50, HUMP_Y[0] - g, 300, HUMP_Y[1] - HUMP_Y[0] + 2 * g, 0.01);
-    }
+// iPhone-style camera plateau: an island inset from the top and sides, with
+// the same radius on all four corners.  skin>0 -> outer surface, 0 -> cavity.
+module plateau2d(skin) {
+    x0 = CASE_X0 + PLATEAU_INSET;  y0 = CASE_Y0 + PLATEAU_INSET;
+    offset(delta = skin > 0 ? 0 : -BACK_T)
+        rrect(x0, y0, CASE_X1 - PLATEAU_INSET - x0, HUMP_Y[1] + BACK_T - y0, PLATEAU_R);
 }
 
 module back_volume(skin) {      // skin = 0 -> cavity, skin = BACK_T -> outer
     g = skin > 0 ? WALL : 0;
     rounded_slab(BACK_THIN + skin, BACK_EDGE_R - (BACK_T - skin)) offset(delta = g) inner2d();
-    rounded_slab(BACK_DEEP + skin, skin > 0 ? HUMP_EDGE_R : 0.3) hump2d(skin > 0 ? BACK_T : 0, g);
+    rounded_slab(BACK_DEEP + skin, skin > 0 ? HUMP_EDGE_R : 0.3) plateau2d(skin);
 }
 
 module back_shell() {
@@ -145,6 +158,8 @@ module back_shell() {
                 back_volume(0);
                 translate([0, 0, -PCB_T - 0.02]) linear_extrude(2) inner2d();
             }
+            // snap tabs at the top: up through the PCB notches, hook into the front wall
+            for (x = TOP_TABS_X) top_tab(x);
             // standoffs up to the PCB back, trimmed to the shell
             intersection() {
                 back_volume(BACK_T);
@@ -155,13 +170,33 @@ module back_shell() {
         // screw clearance + counterbores from outside
         for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [-40])) {
             cylinder(d = SCREW_CLR, h = 50);
-            cylinder(d = SCREW_HEAD, h = 40 - PCB_T - BACK_THIN - BACK_T + 1.6);
+            // counterbore measured from the local surface (plateau or flat back)
+            cylinder(d = SCREW_HEAD, h = 40 - PCB_T - (h[1] < HUMP_Y[1] ? BACK_DEEP : BACK_THIN) - BACK_T + 1.6);
         }
         side_openings();
         // BOOT / RESET pinholes
         for (b = [BOOT_BTN, RESET_BTN]) translate(concat(P(b[0], b[1]), [-30])) cylinder(d = 2.0, h = 25);
     }
 }
+TAB_T = 1.1;          // tab thickness (flexes towards the board)
+TAB_HOOK = 0.45;      // hook protrusion into the front wall
+TAB_HOOK_H = 1.0;
+TAB_HOOK_Z0 = 0.6;    // hook sits just above the PCB front
+module top_tab(x) {
+    w = TAB_W - 0.4;
+    translate(concat(P(x, -CLR), [0])) {
+        // blade: rooted in the thin back floor (outside the plateau), 0.3 mm
+        // clear of the side wall so it can flex inwards into the PCB notch
+        z0 = -PCB_T - BACK_THIN - 0.6;
+        translate([-w / 2, -TAB_T - 0.3, z0]) cube([w, TAB_T, -z0 + TAB_HOOK_Z0 + TAB_HOOK_H]);
+        // hook with a lead-in ramp on top
+        translate([-w / 2, -0.3, TAB_HOOK_Z0]) hull() {
+            cube([w, TAB_HOOK + 0.3, 0.01]);
+            translate([0, 0, TAB_HOOK_H - 0.01]) cube([w, 0.01, 0.01]);
+        }
+    }
+}
+
 // USB-C (bottom, centred) and power switch (top, centred). They sit right
 // under the PCB, so the openings also notch the front shell's wall a little.
 module side_openings() {

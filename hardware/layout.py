@@ -48,7 +48,11 @@ _half_outer = _right_inactive + FPC_WRAP_GAP + FPC_WRAP_ROOM + WALL
 AXIS_X = _half_outer - WALL - CLR                    # board left edge is x = 0
 PCB_W = round(AXIS_X + _right_inactive + FPC_WRAP_GAP, 2)
 PCB_T = 1.6
-PCB_CORNER_R = 1.0
+CASE_CORNER_R = 12.0      # plan-view corner radius of the case (iPhone-like);
+                          # ~12.5 is the max before the glass corners hit the walls
+_r_in = CASE_CORNER_R - WALL
+PCB_CORNER_R_L = round(_r_in - CLR, 2)              # board corners follow the cavity
+PCB_CORNER_R_R = round(_r_in - FPC_WRAP_ROOM, 2)
 
 GLASS_X1 = AXIS_X + _right_inactive
 GLASS_X0 = GLASS_X1 - GLASS_W
@@ -136,9 +140,14 @@ RESET_BTN = (AXIS_X + 8.0, GLASS_Y1 + 11.7)
 BATTERY = dict(x0=AXIS_X - 20.0, y0=5.0, w=40.0, h=30.0, t=5.0)
 BATT_CONN = (BATTERY["x0"] + BATTERY["w"] + 4.5, BATTERY["y0"] + BATTERY["h"] / 2)
 
-# Screws: four M2 in the corners (top ones sit in the margin above the glass).
-MOUNT_HOLES = [(AXIS_X - 37.6, 2.5), (AXIS_X + 37.6, 2.5),
-               (AXIS_X - 37.6, PCB_H - 3.5), (AXIS_X + 37.6, PCB_H - 3.5)]
+# Fastening: four M2 screws in the lower half (sides just below the glass,
+# and along the bottom edge), plus two snap tabs at the top that rise from the
+# back shell through notches in the board's top edge into the front shell.
+MOUNT_HOLES = [(AXIS_X - 38.0, GLASS_Y1 + 5.8), (AXIS_X + 38.0, GLASS_Y1 + 5.8),
+               (AXIS_X - 30.0, PCB_H - 3.5), (AXIS_X + 30.0, PCB_H - 3.5)]
+TOP_TABS_X = [AXIS_X - 15.0, AXIS_X + 15.0]
+TAB_W = 6.0               # PCB notch width (tab itself is 0.4 narrower)
+TAB_NOTCH_D = 2.0         # PCB notch depth from the top edge
 MOUNT_HOLE_D = 2.2
 
 # Back: flat and thin everywhere, plus a full-width raised plateau across the

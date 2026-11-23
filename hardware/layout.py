@@ -38,7 +38,7 @@ SLOT_GAP = 0.8           # glass edge -> slot
 SLOT_W = 1.6
 SLOT_TO_WALL = 0.2
 BEZEL_EXTRA = 0.0        # widen all bezels if a bigger CORNER_R makes the glass hit the wall
-CORNER_R = 13.0          # outline corner radius (PCB, shells)
+CORNER_R = 8.0           # outline corner radius (PCB, shells)
 
 _right = ACTIVE_CX_FROM_FPC_EDGE + SLOT_GAP + SLOT_W + SLOT_TO_WALL + BEZEL_EXTRA + WALL
 AXIS_X = _right
@@ -123,14 +123,16 @@ Z_BACK_MIN = -PCB_T - HUMP_DEPTH - HUMP_SKIN
 # Everything on the PCB back lives inside the cover:
 ESP_W, ESP_L = 18.0, 25.5
 # ESP32-S3-WROOM-1 upright (long side vertical), antenna flush with the TOP
-# edge on its straight part, left of the USB-C.
-ESP_C = (27.3, ESP_L / 2)          # >= 4.5 mm clear of the top-left screw standoff
+# edge, right of the USB-C (>= 2.7 mm from the USB shell, 4.8 mm from the
+# top-right screw standoff).  Mounted on the back, so its pin-1 side faces +x,
+# towards the open area by the FPC connector.
+ESP_C = (60.0, ESP_L / 2)
 USB_X = AXIS_X                     # USB-C centred on the TOP edge
 USB_W, USB_H = 8.94, 3.26
 USB_Z = -PCB_T - USB_H / 2
-# 503450 (~1000 mAh) standing upright right of the ESP32, leads at the bottom.
-BATTERY = dict(x0=38.5, y0=9.5, w=34.0, h=50.0, t=5.0)
-BATT_CONN = (77.0, 50.5)           # JST-PH right of the pack, clear of the standoff + side buttons
+# 503450 (~1000 mAh) standing upright on the left, leads at the bottom.
+BATTERY = dict(x0=14.5, y0=9.5, w=34.0, h=50.0, t=5.0)
+BATT_CONN = (53.0, 52.0)           # JST-PH right of the pack's bottom end
 # BOOT + RESET: Alps SKRTLAE010 right-angle (side-push) SMD tacts on the back at
 # the right-hand edge, below the FPC slot.  Plungers poke into two small holes
 # in the cover's side wall, recessed: press with a pin.

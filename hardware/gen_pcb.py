@@ -428,6 +428,19 @@ def main():
         t.SetTextThickness(pcbnew.FromMM(size * 0.15)); t.SetMirrored(mirror)
         board.Add(t)
 
+    # button labels on the front silkscreen (visible while hand-soldering)
+    labels = {"SW_UP": ("UP", 0, -4.3, 0), "SW_DOWN": ("DOWN", 0, 4.3, 0),
+              "SW_LEFT": ("LEFT", -6.3, 0, 90), "SW_RIGHT": ("RIGHT", 6.3, 0, 90),
+              "SW_A": ("A", 0, -4.3, 0), "SW_B": ("B", 0, 4.3, 0), "SW_MENU": ("HOME", 0, 4.3, 0)}
+    for i, (k, (sx, sy)) in enumerate(L["SWITCHES"].items()):
+        word, dx, dy, ang = labels[k]
+        t = pcbnew.PCB_TEXT(board)
+        t.SetText(word); t.SetPosition(V(sx + dx, sy + dy)); t.SetLayer(pcbnew.F_SilkS)
+        t.SetTextSize(pcbnew.VECTOR2I(pcbnew.FromMM(1.0), pcbnew.FromMM(1.0)))
+        t.SetTextThickness(pcbnew.FromMM(0.15)); t.SetTextAngleDegrees(ang)
+        board.Add(t)
+        fps[f"SW{i + 1}"].Reference().SetVisible(False)
+
     text("memlcd handheld", L["AXIS_X"], L["PCB_H"] - 12, 2.0)
     text("ESP32-S3  ·  LS032B7DD02", L["AXIS_X"], L["PCB_H"] - 8.5, 1.2)
     bx, by = L["BATT_CONN"]

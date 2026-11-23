@@ -51,7 +51,7 @@ part("J1", "USB-C", (LC, "USB-C_SMD-TYPE-C-31-M-12_1"), "C165948", "B", AX, 0, o
            "1": "GND", "2": "GND", "3": "GND", "4": "GND"},
      desc="USB-C receptacle, centred on the top edge")
 R("R1", "5.1k", 37.6, 2.6, "CC1", "GND", rot=90)
-R("R2", "5.1k", 35.8, 2.6, "CC2", "GND", rot=90)
+R("R2", "5.1k", 49.8, 8.3, "CC2", "GND", rot=90)   # right of the USB-C, next to the CC2 escape via
 part("U1", "USBLC6-2SC6", (LC, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"), "C7519", "B", 33.0, 5.0, rot=90,
      pads={"1": "USB_DP", "6": "USB_DP", "3": "USB_DN", "4": "USB_DN", "2": "GND", "5": "VBUS"},
      desc="USB ESD protection")

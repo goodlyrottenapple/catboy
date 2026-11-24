@@ -1,6 +1,7 @@
 """
-Post-route cleanup: delete GND vias that KiCad's DRC reports as dangling (a
-stitching via that ended up boxed in by tracks), then refill and re-check.
+Post-route cleanup: delete vias that KiCad's DRC reports as dangling (a ground
+stitching via boxed in by tracks, or a pre-placed escape via the router didn't
+use -- either way it connects only one layer), then refill and re-check.
 Plain Python; edits the .kicad_pcb text and calls kicad-cli.
 """
 import pathlib
@@ -23,7 +24,7 @@ for _ in range(3):
     spots = set()
     for blk in re.split(r"\n(?=\[)", rpt):
         if blk.startswith("[via_dangling]"):
-            for x, y in re.findall(r"@\(([\d.]+) mm, ([\d.]+) mm\): Via \[GND\]", blk):
+            for x, y in re.findall(r"@\(([\d.]+) mm, ([\d.]+) mm\): Via \[[^\]]+\]", blk):
                 spots.add((float(x), float(y)))
     if not spots:
         break
@@ -35,5 +36,5 @@ for _ in range(3):
         src, k = pat.subn("", src, count=1)
         n += k
     PCB.write_text(src)
-    print(f"removed {n} dangling GND via(s) at {sorted(spots)}")
+    print(f"removed {n} dangling via(s) at {sorted(spots)}")
 print(re.search(r"Found \d+ violations|\*\* Found.*", rpt) and "", end="")

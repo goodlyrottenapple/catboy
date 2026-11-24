@@ -121,12 +121,13 @@ HUMP_DEPTH = 6.2          # inside depth: battery 5.0 + tape + margin
 Z_BACK_MIN = -PCB_T - HUMP_DEPTH - HUMP_SKIN
 
 # Everything on the PCB back lives inside the cover:
-ESP_W, ESP_L = 18.0, 25.5
-# ESP32-S3-WROOM-1 upright (long side vertical), antenna flush with the TOP
-# edge, right of the USB-C (>= 2.7 mm from the USB shell, 4.8 mm from the
-# top-right screw standoff).  Mounted on the back, so its pin-1 side faces +x,
-# towards the open area by the FPC connector.
-ESP_C = (60.0, ESP_L / 2)
+# ESP32-S3FH4R2 bare chip (7 x 7 mm QFN-56) on the back, right of the USB-C,
+# with its RF corner up towards the U.FL socket at the top edge.
+ESP_W, ESP_L = 7.0, 7.0
+ESP_C = (58.0, 12.5)
+# 2.4 GHz flex antenna (adhesive, U.FL pigtail) stuck to the cover's ceiling
+# over the right-hand strip: clear of the battery pouch and the USB-C shell.
+ANT_POCKET = (73.5, 10.0, 11.0, 38.0)        # x0, y0, w, h (recess in the cover ceiling)
 USB_X = AXIS_X                     # USB-C centred on the TOP edge
 USB_W, USB_H = 8.94, 3.26
 USB_Z = -PCB_T - USB_H / 2

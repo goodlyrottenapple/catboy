@@ -41,7 +41,8 @@ $KPY route.py export              # -> kicad/handheld.dsn
 java -jar freerouting-2.5.0.jar -de kicad/handheld.dsn -do kicad/handheld.ses -inc GND \
      --router.max_passes=150 --router.automatic_neckdown=false --gui.enabled=false
 $KPY route.py import              # tracks in, zones filled
-python3 cleanup.py                # drop any boxed-in GND stitching via, refill, DRC
+python3 cleanup.py                # drop dangling vias, refill, DRC
+$KPY fix_islands.py               # stitch any stranded ground-pour island
 python3 make_fab.py               # -> fab/
 ```
 Then export the STLs from `case/enclosure.scad` (`-D 'part="front"'` etc.).
@@ -50,22 +51,36 @@ Then export the STLs from `case/enclosure.scad` (`-D 'part="front"'` etc.).
 
 | Block | Part | JLC |
 |---|---|---|
-| MCU | ESP32-S3-WROOM-1-N16R8 (antenna at the top edge, keep-out on both layers) | C2913202 |
-| USB-C (top edge) + ESD | TYPE-C-31-M-12, SRV05-4 (preferred), 2× 5.1k CC | C165948, C85364 |
-| Charger | TP4054, ~420 mA (R3 = 2.4k) — JLC preferred | C32574 |
+| MCU | **ESP32-S3FH4R2** bare chip: 2 × 240 MHz, 512 KB SRAM, 4 MB flash + 2 MB PSRAM in package | C3013940 |
+| Clock | 40 MHz ±10 ppm crystal (CL 15 pF, 2 × 22 pF) + 24 nH series on XTAL_P | C9010, C1555, C74301 |
+| Radio | LNA_IN → 1.5 pF / 2.4 nH / 1.5 pF CLC match → **U.FL** (stick-on 2.4 GHz flex antenna, see below) | C1552, C97997, C496552 |
+| RF supply | VDD3P3 through an 800 mA ferrite with 10 µF / 1 µF / 100 nF | C1015 |
+| USB-C (top edge) + ESD | TYPE-C-31-M-12, SRV05-4 (preferred), 2 × 5.1k CC, 2 × 22 Ω series | C165948, C85364 |
+| Charger | TP4054, ~420 mA (R3 = 2.4k), JLC preferred | C32574 |
 | Power path | B5819W (USB → system), AO3401A (battery → system) | C8598, C15127 |
 | 3.3 V | AP2112K-3.3, 600 mA | C51118 |
 | LCD 5 V | ME2108A50 boost + 22 µH FNR3015S220MT + SS14 | C14839, C167761, C2480 |
 | LCD connector | Hirose FH34SRJ-10S-0.5SH (on the back, by the FPC slot) | C324723 |
-| Battery voltage | 100k/100k divider → GPIO1 (ADC1_CH0), ~21 µA drain | basic |
+| Battery voltage | 100k/100k divider → GPIO1 (ADC), ~21 µA drain | basic |
 | Battery | JST-PH 2-pin, 503450 LiPo (~1000 mAh) | C295747 |
 | BOOT / RESET | Alps SKRTLAE010 side-push, right edge of the cover | C110293 |
 | Buttons (hand-solder) | 7× Omron B3FS-1000P (B3FS-1002P = stiffer) | C271750 |
 
-GPIO: LCD SCLK 12, SI 11, SCS 10, EXTCOMIN 9, DISP 8 · buttons UP 4, DOWN 5,
-LEFT 6, RIGHT 7, A 15, B 16, HOME 17 (active low, use internal pull-ups) ·
-battery voltage GPIO1 (½ divider, ADC) · VBUS sense 14 (½ divider) · USB D-/D+
-19/20 · UART TX/RX 43/44 on test pads. GPIO35–37 are taken by the octal PSRAM.
+GPIO (chosen to suit the layout around the chip):
+
+| Function | GPIO |
+|---|---|
+| LCD SCS / SI / SCLK | 38 / 39 / 40 |
+| LCD DISP / EXTCOMIN | 43 / 44 |
+| D-pad UP / DOWN / LEFT / RIGHT | 8 / 17 / 9 / 6 |
+| A / B / HOME | 2 / 4 / 5 |
+| Battery voltage (ADC, ½ divider) | 1 |
+| VBUS present (½ divider) | 14 |
+| USB D− / D+ | 19 / 20 (native USB: flashing, serial and JTAG) |
+| BOOT / RESET | GPIO0 / CHIP_PU |
+
+Buttons are active low; enable the internal pull-ups.  Debugging is over the
+S3's built-in USB serial/JTAG (no UART pads).
 
 There is no power switch: the firmware should deep-sleep and wake on HOME
 (the display keeps its image).  Unplug the battery for storage.
@@ -75,10 +90,16 @@ from the ESP32.  EXTCOMIN needs a 1–10 Hz square wave while the panel is on.
 The rated SCLK is 1 MHz typical / 2 MHz max, so a full frame takes ~95 ms:
 update only changed lines.
 
+**Antenna:** any 2.4 GHz adhesive flex antenna with a U.FL / IPEX MHF1 pigtail
+(≈ 35–40 × 8–10 mm).  Stick it in the recess on the inside of the back cover
+(right-hand strip) and plug it into J4.  The matching values are Espressif's
+recommended starting points, untuned; range should be fine for a handheld but
+isn't guaranteed without a VNA.  Don't transmit without the antenna connected.
+
 ## Ordering (JLCPCB)
 
 * PCB: `fab/handheld_gerbers.zip`, 2 layers, 1.6 mm.
-* Assembly: **Economic, bottom side only**, `fab/handheld_bom.csv` +
+* Assembly: **Economic, bottom side only** (12 extended parts; the rest basic/preferred), `fab/handheld_bom.csv` +
   `fab/handheld_cpl.csv`.  Check every part's rotation in JLC's preview
   (EasyEDA-derived footprints occasionally need a 90°/180° tweak there).
 * Not assembled: the 7 front buttons (solder them yourself), the display, the

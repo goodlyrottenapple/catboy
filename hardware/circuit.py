@@ -19,10 +19,15 @@ LC = str(pathlib.Path(__file__).parent / "lib" / "lcsc.pretty")
 R0603 = (f"{KI}/Resistor_SMD.pretty", "R_0603_1608Metric")
 C0603 = (f"{KI}/Capacitor_SMD.pretty", "C_0603_1608Metric")
 C0805 = (f"{KI}/Capacitor_SMD.pretty", "C_0805_2012Metric")
+C0402 = (f"{KI}/Capacitor_SMD.pretty", "C_0402_1005Metric")
+L0402 = (f"{KI}/Inductor_SMD.pretty", "L_0402_1005Metric")
+L0805 = (f"{KI}/Inductor_SMD.pretty", "L_0805_2012Metric")
 TP = (f"{KI}/TestPoint.pretty", "TestPoint_Pad_D1.5mm")
 
-LCSC_R = {"10k": "C25804", "5.1k": "C23186", "100k": "C25803", "2k": "C22975", "2.4k": "C22940", "4.7k": "C23162"}
-LCSC_C = {"100nF": "C14663", "1uF": "C15849", "4.7uF": "C19666", "10uF": "C19702", "22uF": "C45783"}
+LCSC_R = {"10k": "C25804", "5.1k": "C23186", "100k": "C25803", "2k": "C22975", "2.4k": "C22940", "4.7k": "C23162",
+          "22R": "C23345"}
+LCSC_C = {"100nF": "C14663", "1uF": "C15849", "4.7uF": "C19666", "10uF": "C19702", "22uF": "C45783",
+          "22pF": "C1555", "1.5pF": "C1552"}           # 0402 C0G: 22pF basic, 1.5pF preferred
 
 PARTS = []
 
@@ -37,9 +42,10 @@ def R(ref, value, x, y, a, b, rot=0, side="B"):
     part(ref, value, R0603, LCSC_R[value], side, x, y, {"1": a, "2": b}, rot)
 
 
-def C(ref, value, x, y, a, b="GND", rot=0, side="B"):
-    fp = C0805 if value == "22uF" else C0603
-    part(ref, value, fp, LCSC_C[value], side, x, y, {"1": a, "2": b}, rot)
+def C(ref, value, x, y, a, b="GND", rot=0, side="B", fp0402=False):
+    fp = C0805 if value == "22uF" else (C0402 if value.endswith("pF") or fp0402 else C0603)
+    lcsc = "C1525" if (fp0402 and value == "100nF") else LCSC_C[value]
+    part(ref, value, fp, lcsc, side, x, y, {"1": a, "2": b}, rot)
 
 
 AX = L["AXIS_X"]
@@ -75,21 +81,72 @@ part("U3", "AP2112K-3.3", (LC, "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL"), "C51118", "
 C("C3", "10uF", 78.8, 11.5, "VSYS", rot=90)
 C("C4", "10uF", 75.8, 15.2, "3V3")
 
-# ---------------------------------------------------------------- ESP32-S3
-ESP = {"1": "GND", "40": "GND", "41": "GND", "2": "3V3", "3": "EN",
-       "4": "BTN_UP", "5": "BTN_DOWN", "6": "BTN_LEFT", "7": "BTN_RIGHT",
-       "8": "BTN_A", "9": "BTN_B", "10": "BTN_MENU", "12": "LCD_DISP",
-       "13": "USB_DN", "14": "USB_DP", "17": "LCD_EXTCOMIN", "18": "LCD_SCS",
-       "19": "LCD_SI", "20": "LCD_SCLK", "22": "VBUS_SENSE",
-       "27": "BOOT", "36": "UART_RX", "37": "UART_TX", "39": "VBAT_SENSE"}
-part("U6", "ESP32-S3-WROOM-1-N16R8", (LC, "WIRELM-SMD_ESP32-S3-WROOM-1"), "C2913202", "B",
-     L["ESP_C"][0], 0, orient="esp_antenna_top", pads=ESP,
-     desc="ESP32-S3, 16 MB flash, 8 MB octal PSRAM (GPIO35-37 unavailable)")
+# ---------------------------------------------------------------- ESP32-S3 (bare chip)
+# ESP32-S3FH4R2: 4 MB flash + 2 MB quad PSRAM in package (GPIO26-32 are taken
+# by them; VDD_SPI = 3.3 V from VDD3P3_RTC by default).  Support circuitry per
+# Espressif's ESP32-S3 schematic checklist.
+# GPIOs chosen to suit the geometry: display lines on the right column (it faces
+# the FPC connector), buttons on the bottom row and lower-left column (they face
+# the button area), VBUS sense on the left.  Debug is over the S3's USB-JTAG.
+ESP = {"1": "RF_LNA", "2": "3V3_RF", "3": "3V3_RF", "4": "EN", "5": "BOOT", "6": "VBAT_SENSE",
+       "7": "BTN_A", "9": "BTN_B", "10": "BTN_MENU", "13": "BTN_UP", "14": "BTN_LEFT",  # GPIO2,4,5,8,9
+       "11": "BTN_RIGHT", "23": "BTN_DOWN",                                # GPIO6, GPIO17
+       "19": "VBUS_SENSE",                                                 # GPIO14
+       "43": "LCD_SCS", "44": "LCD_SI", "45": "LCD_SCLK",                  # GPIO38..40
+       "49": "LCD_DISP", "50": "LCD_EXTCOMIN",                             # GPIO43, GPIO44 (U0TXD/RXD pins)
+       "20": "3V3",
+       "25": "USB_DN_MCU", "26": "USB_DP_MCU", "29": "VDD_SPI", "46": "3V3",
+       "53": "XTAL_N", "54": "XTAL_P", "55": "3V3", "56": "3V3", "57": "GND"}
+EX, EY = L["ESP_C"]
+# On the back with pins 1-14 facing down, pin 1 (RF) is at the bottom-RIGHT
+# corner, pins 15-28 (display, buttons, USB) face left towards the USB-C,
+# 43-56 (crystal, VDDA, CPU supply, UART) face right, 29-42 (in-package
+# flash/PSRAM, VDD_SPI) face up.  Pin positions with the chip at (58, 12.5):
+#   bottom row y 15.9: pin 1 x 60.6 ... pin 14 x 55.4
+#   left col  x 54.6:  pin 15 y 15.1 ... pin 28 y 9.9
+#   right col x 61.4:  pin 43 y 9.9 ... pin 56 y 15.1
+#   top row   y 9.1:   pin 29 x 55.4 ...
+part("U6", "ESP32-S3FH4R2", (LC, "QFN-56_L7.0-W7.0-P0.40-BL-EP5.7"), "C3013940", "B", EX, EY,
+     orient="qfn_pins1_14_bottom", pads=ESP,
+     desc="ESP32-S3 bare chip (4 MB flash, 2 MB PSRAM in package)")
+# RF supply (pins 2/3, bottom right): HF cap right under the pins, bulk + ferrite beyond
+# a vertical 3V3_RF rail runs straight down from pins 2/3 at x = 60.2; the caps
+# lie to its right with their supply pad on the rail, the ferrite closes the rail
+C("C16", "100nF", 60.68, 18.0, "3V3_RF", rot=180, fp0402=True)
+C("C15", "1uF", 60.975, 19.7, "3V3_RF", rot=180)
+C("C14", "10uF", 60.975, 21.5, "3V3_RF", rot=180)
+part("FB1", "GZ2012D101TF", L0805, "C1015", "B", 60.2, 24.3, rot=90, pads={"1": "3V3", "2": "3V3_RF"},
+     desc="VDD3P3 RF supply filter (800 mA)")
+# RF: pin 1 -> C11 (shunt) -> L2 (series) -> C12 (shunt) -> U.FL, one short line at
+# y = 17.0 (pre-routed in gen_pcb); shunt caps stand with their RF pad on the line
+C("C25", "1.5pF", 62.6, 17.48, "RF_LNA", rot=270)
+part("L2", "2.4nH", L0402, "C97997", "B", 64.3, 17.0, rot=180, pads={"1": "RF_LNA", "2": "RF_ANT"},
+     desc="RF matching (Espressif range 2.0-3.0 nH)")
+C("C26", "1.5pF", 66.0, 17.48, "RF_ANT", rot=270)
+part("J4", "U.FL", (LC, "IPEX-SMD_BWIPX-1-001E"), "C496552", "B", 68.3, 17.0, orient="ufl_signal_left",
+     pads={"1": "RF_ANT", "2": "GND", "3": "GND"}, desc="2.4 GHz antenna (U.FL / IPEX MHF1)")
+# right side: VDDA, crystal, CPU supply
+C("C17", "100nF", 62.9, 15.9, "3V3", rot=180, fp0402=True)              # VDDA (55/56), pre-routed in gen_pcb
+part("L3", "24nH", L0402, "C74301", "B", 63.9, 14.6, rot=180, pads={"1": "XTAL_P", "2": "XTAL_P_X"},
+     desc="XTAL_P series inductor (Espressif initial value)")
+part("Y1", "40MHz", (LC, "OSC-SMD_4P-L3.2-W2.5-BL_SIT8008BI"), "C9010", "B", 67.4, 12.5, rot=90,
+     pads={"1": "XTAL_P_X", "3": "XTAL_N", "2": "GND", "4": "GND"}, desc="40 MHz crystal, CL 15 pF")
+C("C23", "22pF", 65.6, 15.3, "XTAL_P_X", rot=90)
+C("C24", "22pF", 67.4, 9.6, "XTAL_N")
+C("C20", "100nF", 64.2, 11.5, "3V3", rot=180, fp0402=True)            # VDD3P3_CPU (46), pre-routed in gen_pcb
+# top: VDD_SPI (pin 29)
+C("C21", "1uF", 55.0, 7.1, "VDD_SPI", rot=90)
+C("C22", "100nF", 56.7, 7.1, "VDD_SPI", rot=90)
+# left: USB series resistors, RTC supply, reset / boot
+R("R15", "22R", 52.2, 9.1, "USB_DP", "USB_DP_MCU")           # pin 26 leaves up-left
+R("R16", "22R", 52.2, 10.7, "USB_DN", "USB_DN_MCU")          # pin 25 leaves left
+C("C19", "100nF", 51.8, 13.9, "3V3")                          # VDD3P3_RTC (20)
+R("R9", "10k", 67.8, 21.2, "EN", "3V3")
+C("C10", "1uF", 67.8, 22.8, "EN")
+R("R10", "10k", 67.8, 24.4, "BOOT", "3V3")
+# 3V3 bulk near the regulator
 C("C11", "22uF", 71.6, 9.6, "3V3", rot=90)
 C("C12", "100nF", 71.6, 12.8, "3V3", rot=90)
-R("R9", "10k", 71.6, 15.8, "EN", "3V3", rot=90)
-C("C10", "1uF", 71.6, 18.8, "EN", rot=90)
-R("R10", "10k", 71.6, 21.8, "BOOT", "3V3", rot=90)
 
 # ---------------------------------------------------------------- side buttons (BOOT / RESET)
 for ref, net, y in (("SW8", "BOOT", L["SIDE_BTN_Y"][0]), ("SW9", "EN", L["SIDE_BTN_Y"][1])):
@@ -126,10 +183,6 @@ R("R7", "100k", 61.8, 39.0, "VBAT_SENSE", "GND", rot=90)
 C("C5", "100nF", 63.6, 39.0, "VBAT_SENSE", rot=90)
 R("R11", "100k", 65.4, 41.0, "VBUS", "VBUS_SENSE", rot=90)
 R("R12", "100k", 65.4, 44.6, "VBUS_SENSE", "GND", rot=90)
-
-# ---------------------------------------------------------------- debug pads (left strip)
-for i, (ref, net) in enumerate((("TP1", "UART_TX"), ("TP2", "UART_RX"), ("TP3", "GND"), ("TP4", "3V3"))):
-    part(ref, net, TP, "", "B", 5.0, 20.0 + 3.0 * i, {"1": net}, hand=True, desc="debug pad")
 
 # ---------------------------------------------------------------- front: buttons (hand-soldered)
 BTN_NETS = {"SW_UP": "BTN_UP", "SW_DOWN": "BTN_DOWN", "SW_LEFT": "BTN_LEFT", "SW_RIGHT": "BTN_RIGHT",

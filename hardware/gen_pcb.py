@@ -51,8 +51,12 @@ def _avg(fp, names, axis):
 ORIENT = {
     # mouth (opposite the signal pads) towards the top edge
     "usb_top": lambda fp: _avg(fp, {"A5", "B5", "A6", "B6"}, 1) > 0,
-    # pins 1/40 (antenna end) towards the top edge
-    "esp_antenna_top": lambda fp: _avg(fp, {"1", "40"}, 1) < 0 and abs(_avg(fp, {"1", "40"}, 0)) < 1,
+    # QFN: pins 1-14 along the BOTTOM side (busy GPIO row facing open board),
+    # pin 1 at its left end (analog/RF corner bottom-left)
+    # (on the back side this puts pin 1 at the bottom-RIGHT, pins 15-28 on the left)
+    "qfn_pins1_14_bottom": lambda fp: _avg(fp, {str(i) for i in range(1, 15)}, 1) > 3,
+    # U.FL: signal pad on the left (towards the chip), ground pads to its right
+    "ufl_signal_left": lambda fp: _avg(fp, {"1"}, 0) < _avg(fp, {"2", "3"}, 0) - 0.5,
     # FH34SRJ: FPC enters over the contact row -> contact row towards +x (the slot)
     "fpc_mouth_right": lambda fp: _avg(fp, {str(i) for i in range(1, 11)}, 0) > 0,
     # SKRT: plunger is opposite the signal pads -> signal pads towards -x
@@ -120,7 +124,7 @@ def place(board, p):
     def shift(dx, dy):
         fp.Move(pcbnew.VECTOR2I(pcbnew.FromMM(dx), pcbnew.FromMM(dy)))
 
-    if p["orient"] in ("usb_top", "esp_antenna_top"):   # mouth / antenna flush with the top edge
+    if p["orient"] == "usb_top":            # receptacle mouth flush with the top edge
         x0, y0, x1, y1 = courtyard_bbox(fp)
         shift(p["x"] - (x0 + x1) / 2, -y0)
     elif p["orient"] == "fpc_mouth_right":   # mouth (0.5 mm past the contact pads' ends) at x
@@ -254,6 +258,84 @@ def main():
 
     outline(board)
 
+    pre_segments = []
+    # ---- pre-routed connections on the ESP32's crowded right-hand side
+    def mmxy(p_):
+        return mm(p_.x) - OX, mm(p_.y) - OY
+
+    def trk(a_, b_, netname, w=0.2):
+        t = pcbnew.PCB_TRACK(board); t.SetStart(V(*a_)); t.SetEnd(V(*b_)); t.SetWidth(pcbnew.FromMM(w))
+        t.SetLayer(pcbnew.B_Cu); t.SetNet(net(netname)); board.Add(t)
+        pre_segments.append((a_, b_, w, netname))
+
+    def via_at(xy, netname):
+        v = pcbnew.PCB_VIA(board); v.SetPosition(V(*xy)); v.SetWidth(pcbnew.FromMM(0.6))
+        v.SetDrill(pcbnew.FromMM(0.3)); v.SetNet(net(netname)); board.Add(v)
+
+    # RF: pin 1 out diagonally (away from the supply pins), then one straight line
+    rfy = 17.0
+    def RF(*pts, netname, w=0.25):
+        for a_, b_ in zip(pts, pts[1:]):
+            trk(a_, b_, netname, w)
+
+    u6 = fps["U6"]
+    P = lambda fp, n: mmxy(pads_named(fp, {n})[0].GetPosition())
+    netpad = lambda fp, netname: [mmxy(q.GetPosition()) for q in fp.Pads() if q.GetNetname() == netname][0]
+    # XTAL_P: pin 54 straight to the series inductor
+    p54 = P(u6, "54"); k54 = (p54[0] + 1.2, p54[1])     # straight out, clear of pin 55
+    trk(p54, k54, "XTAL_P"); trk(k54, netpad(fps["L3"], "XTAL_P"), "XTAL_P")
+    # VDDA: tie 55-56, stub to C17, then a via so 3V3 arrives on the front layer
+    trk(P(u6, "55"), P(u6, "56"), "3V3")
+    c17 = netpad(fps["C17"], "3V3")
+    trk(P(u6, "56"), c17, "3V3")
+    v2 = (c17[0] + 1.0 if c17[0] > 62.6 else c17[0] - 1.0, c17[1])
+    trk(c17, v2, "3V3", 0.25); via_at(v2, "3V3")
+    # VDDA cap ground straight to the crystal cap's ground (that corner is otherwise a pour island)
+    trk(netpad(fps["C17"], "GND"), netpad(fps["C23"], "GND"), "GND", 0.25)
+    # CPU supply: pin 46 -> via (between the display lanes) -> C20
+    p46 = P(u6, "46")
+    v1 = (p46[0] + 1.6, p46[1] + 0.4)
+    k1 = (p46[0] + 0.9, p46[1])            # straight out of the pad first, clear of pin 47
+    trk(p46, k1, "3V3"); trk(k1, v1, "3V3"); via_at(v1, "3V3")
+    trk(v1, netpad(fps["C20"], "3V3"), "3V3")
+
+    p1 = P(u6, "1")
+    c25 = netpad(fps["C25"], "RF_LNA"); l2a = netpad(fps["L2"], "RF_LNA"); l2b = netpad(fps["L2"], "RF_ANT")
+    c26 = netpad(fps["C26"], "RF_ANT"); j4 = netpad(fps["J4"], "RF_ANT")
+    trk(p1, (p1[0], p1[1] + 0.3), "RF_LNA", 0.2)                # thin neck at the 0.4 mm-pitch pin
+    RF((p1[0], p1[1] + 0.3), (p1[0] + 0.5, p1[1] + 0.8), (p1[0] + 0.8, rfy), c25, l2a, netname="RF_LNA")
+    RF(l2b, c26, j4, netname="RF_ANT")
+
+    # RF supply: pins 2+3 -> C16 -> C15 -> C14 -> ferrite, straight down then across
+    p2, p3 = P(u6, "2"), P(u6, "3")
+    c16 = netpad(fps["C16"], "3V3_RF"); c15 = netpad(fps["C15"], "3V3_RF")
+    c14 = netpad(fps["C14"], "3V3_RF"); fb = netpad(fps["FB1"], "3V3_RF")
+    trk(p3, p2, "3V3_RF", 0.2)
+    trk(p2, (p2[0], p2[1] + 0.5), "3V3_RF", 0.2)                 # thin neck at the pin
+    trk((p2[0], p2[1] + 0.5), fb, "3V3_RF", 0.3)  # the rail: pins -> C16 -> C15 -> C14 -> ferrite on x = 60.2
+
+    # BTN_RIGHT: pin 11 jogs into unused pin 12's lane, then down to a via
+    p11, p12 = P(u6, "11"), P(u6, "12")
+    j11 = (p12[0], p11[1] + 1.1); v11 = (p12[0], p11[1] + 2.3)
+    trk(p11, (p11[0], p11[1] + 0.7), "BTN_RIGHT", 0.15); trk((p11[0], p11[1] + 0.7), j11, "BTN_RIGHT", 0.15)
+    trk(j11, v11, "BTN_RIGHT", 0.15); via_at(v11, "BTN_RIGHT")
+
+    # BOOT: pin 5 straight down beside the RF supply rail to a via below the ferrite
+    p5 = P(u6, "5")
+    v5 = (p5[0], netpad(fps["FB1"], "3V3")[1] + 1.3)
+    trk(p5, v5, "BOOT", 0.15); via_at(v5, "BOOT")
+
+    # BTN_DOWN: pin 23 (left column) straight to a via in the gap below the USB resistors
+    p23 = P(u6, "23")
+    v23 = (p23[0] - 1.2, p23[1] + 0.4)
+    trk(p23, (p23[0] - 0.6, p23[1]), "BTN_DOWN", 0.15); trk((p23[0] - 0.6, p23[1]), v23, "BTN_DOWN", 0.15)
+    via_at(v23, "BTN_DOWN")
+
+    # EN: pin 4 straight down the gap left of the RF supply caps to a via
+    p4 = P(u6, "4")
+    v3 = (p4[0] + 0.15, p4[1] + 1.35)     # straight to the front layer, between the rail and BOOT
+    trk(p4, (p4[0], p4[1] + 0.7), "EN"); trk((p4[0], p4[1] + 0.7), v3, "EN"); via_at(v3, "EN")
+
     # ---- pre-routed USB-C CC2 escape: B5 sits between pads 0.15 mm away and can
     # only leave straight back; stub it to a via behind the connector (under the
     # battery edge) and let the router take it from there on the front
@@ -276,12 +358,11 @@ def main():
         v.SetPosition(V(x, y)); v.SetWidth(pcbnew.FromMM(0.6)); v.SetDrill(pcbnew.FromMM(0.3))
         v.SetNet(gnd); board.Add(v)
 
-    # vias inside the thermal pads the pour can't reach (ESP32 EP, fuel gauge EP)
-    for ref, num, k in (("U6", "41", (0, 4, 8)),):
-        pads = sorted(pads_named(fps[ref], {num}), key=lambda q: (q.GetPosition().x, q.GetPosition().y))
-        for i in k:
-            q = pads[i].GetPosition()
-            via(mm(q.x) - OX, mm(q.y) - OY)
+    # 3 x 3 vias in the ESP32's exposed ground pad (the pour can't reach it)
+    ep = pads_named(fps["U6"], {"57"})[0].GetPosition()
+    for dx in (-1.6, 0, 1.6):
+        for dy in (-1.6, 0, 1.6):
+            via(mm(ep.x) - OX + dx, mm(ep.y) - OY + dy)
 
     # fanout: every back-side GND pad gets a short stub to its own via into the
     # (nearly unbroken) front ground pour, so no pad depends on a pour island
@@ -293,6 +374,12 @@ def main():
                           mm(bb.GetBottom()) - OY, q.GetNetname()))
     placed_vias = []
 
+    def seg_point(px, py, a_, b_):
+        (ax, ay), (bx, by) = a_, b_
+        dx, dy = bx - ax, by - ay
+        t = 0 if dx == dy == 0 else max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
     def d_box(px, py, b):
         dx = max(b[0] - px, 0, px - b[2]); dy = max(b[1] - py, 0, py - b[3])
         return math.hypot(dx, dy)
@@ -303,9 +390,7 @@ def main():
                 return False
         return True
 
-    ex = L["ESP_C"][0]
-    forbidden = [(ex - 12, -2, ex + 12, 8),
-                 (L["SLOT_X0"] - 1.2, L["SLOT_Y0"] - 1.2, L["SLOT_X1"] + 1.2, L["SLOT_Y1"] + 1.2)]
+    forbidden = [(L["SLOT_X0"] - 1.2, L["SLOT_Y0"] - 1.2, L["SLOT_X1"] + 1.2, L["SLOT_Y1"] + 1.2)]
     forbidden += [(hx - 3.6, hy - 3.6, hx + 3.6, hy + 3.6) for hx, hy in L["MOUNT_HOLES"]]
     n_fan = 0
     for fp in board.GetFootprints():
@@ -314,7 +399,7 @@ def main():
         for q in fp.Pads():
             if q.GetNetname() != "GND" or q.GetAttribute() != pcbnew.PAD_ATTRIB_SMD:
                 continue
-            if fp.GetReference() in ("U6",) and q.GetNumber() == "41":
+            if fp.GetReference() in ("U6",) and q.GetNumber() == "57":
                 continue                       # already has vias in the pad
             c = q.GetPosition(); cx, cy = mm(c.x) - OX, mm(c.y) - OY
             bb = q.GetBoundingBox()
@@ -333,6 +418,13 @@ def main():
                         continue
                     if any(math.hypot(vx - px, vy - py) < 0.9 for px, py in placed_vias):
                         continue
+                    if any(seg_point(vx, vy, a_, b_) < 0.3 + w_ / 2 + 0.2 for a_, b_, w_, n_ in pre_segments
+                           if n_ != "GND"):
+                        continue
+                    # ...and the stub to it must not touch them either
+                    if any(min(seg_point(cx + (vx - cx) * t / 8, cy + (vy - cy) * t / 8, a_, b_) for t in range(9))
+                           < 0.2 + w_ / 2 + 0.2 for a_, b_, w_, n_ in pre_segments if n_ != "GND"):
+                        continue
                     own = (mm(bb.GetLeft()) - OX, mm(bb.GetTop()) - OY, mm(bb.GetRight()) - OX, mm(bb.GetBottom()) - OY)
                     if any(b[4] != "GND" and b[:4] != own and not seg_clear(cx, cy, vx, vy, b, 0.2 + 0.25) for b in other):
                         continue
@@ -349,6 +441,9 @@ def main():
                 # ground (exposed pad first, else the nearest GND pad), ending just
                 # inside that pad's edge
                 mates = [m for m in fp.Pads() if m.GetNetname() == "GND" and m.GetNumber() != q.GetNumber()]
+                if not mates:
+                    print(f"  {fp.GetReference()}.{q.GetNumber()}: no via room, left to the pour")
+                    continue
                 small = lambda m: min(mm(m.GetBoundingBox().GetWidth()), mm(m.GetBoundingBox().GetHeight())) < 0.35
                 m = min(mates, key=lambda m: (small(m), (m.GetPosition() - c).EuclideanNorm()))
                 mb = m.GetBoundingBox()
@@ -376,8 +471,6 @@ def main():
             bb = q.GetBoundingBox()
             keep_out.append((mm(bb.GetLeft()) - OX - 0.7, mm(bb.GetTop()) - OY - 0.7,
                              mm(bb.GetRight()) - OX + 0.7, mm(bb.GetBottom()) - OY + 0.7))
-    ex = L["ESP_C"][0]
-    keep_out.append((ex - 12, -2, ex + 12, 8))                                   # antenna
     keep_out.append((L["SLOT_X0"] - 1.5, L["SLOT_Y0"] - 1.5, L["SLOT_X1"] + 1.5, L["SLOT_Y1"] + 1.5))
     keep_out += [(x - 1.2, y - 1.2, x + 1.2, y + 1.2) for x, y in placed_vias]
     W, H, R = L["PCB_W"], L["PCB_H"], L["CORNER_R"]
@@ -403,10 +496,6 @@ def main():
     zone(board, pcbnew.F_Cu, poly, net("GND"))
     zone(board, pcbnew.B_Cu, poly, net("GND"))
 
-    # antenna keep-out: no copper anywhere around the ESP32's antenna
-    ex = L["ESP_C"][0]
-    both = pcbnew.LSET(); both.AddLayer(pcbnew.F_Cu); both.AddLayer(pcbnew.B_Cu)
-    zone(board, both, rect(ex - 11, -1, ex + 11, 6.6), rule=True)
     # keep the exposed lower half of the back clean: no back-side tracks there
     # (vias are fine -- they're tented)
     rb = pcbnew.ZONE(board); rb.SetLayer(pcbnew.B_Cu); rb.SetIsRuleArea(True)
@@ -447,8 +536,6 @@ def main():
     text("BATT  + / -", bx, by + 5.2, 1.0)
     text("BOOT", L["PCB_W"] - 6.5, L["SIDE_BTN_Y"][0], 0.8)
     text("RST", L["PCB_W"] - 6.5, L["SIDE_BTN_Y"][1], 0.8)
-    for i, s in enumerate(("TX", "RX", "GND", "3V3")):
-        text(s, 9.0, 20.0 + 3.0 * i, 0.8)
 
     OUT.parent.mkdir(exist_ok=True)
     # drill / placement origin at the bottom-left corner -> positive CPL coordinates

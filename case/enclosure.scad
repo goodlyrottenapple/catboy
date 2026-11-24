@@ -165,6 +165,9 @@ module cover() {
             translate([0, 0, -30]) cylinder(d = SCREW_CLR, h = 40);
             translate([0, 0, Z_BACK_MIN - 1]) cylinder(d = SCREW_HEAD, h = 1 + HEAD_RECESS);
         }
+        // locating recess for the adhesive flex antenna on the ceiling
+        translate([0, 0, -PCB_T - HUMP_DEPTH - 0.4]) linear_extrude(0.41)
+            rrect(ANT_POCKET[0], ANT_POCKET[1], ANT_POCKET[2], ANT_POCKET[3], 1);
         // USB-C, centred on the top edge
         translate([USB_X, 0, USB_Z]) rotate([90, 0, 0]) linear_extrude(10, center = true)
             offset(r = 1.2) square([USB_W + 0.6 - 2.4, USB_H + 0.6 - 2.4], center = true);
@@ -250,7 +253,7 @@ module pcb_model() {
     color("dimgray") for (s = SWITCH_POS) translate(concat(P(s[0], s[1]), [0])) translate([-3, -3, 0]) cube([6, 6, SW_PLUNGER_TOP]);
     color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
         cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
-    color("steelblue") translate([ESP_C[0] - ESP_W / 2, -ESP_L, -PCB_T - 3.1]) cube([ESP_W, ESP_L, 3.1]);  // upright, antenna at top
+    color("steelblue") translate([ESP_C[0] - ESP_W / 2, -ESP_C[1] - ESP_L / 2, -PCB_T - 0.9]) cube([ESP_W, ESP_L, 0.9]);  // ESP32-S3 QFN
     color("silver") for (y = [SIDE_BTN_Y[0], SIDE_BTN_Y[1]])                                                   // side buttons
         translate([SIDE_BTN_PLUNGER_X - 0.84 - 2.55, -y - 2.25, -PCB_T - 3.4]) cube([2.55, 4.5, 3.4]);
     color("black") translate([0, 0, -PCB_T - 1.0]) linear_extrude(1.0)                                      // FPC connector

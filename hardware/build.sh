@@ -13,7 +13,7 @@ python3 layout.py
 $KPY gen_pcb.py 2>&1 | quiet
 $KPY route.py export 2>&1 | quiet
 best=999
-for i in 1 2 3; do
+for i in 1; do
   rm -f kicad/handheld.ses
   $JAVA -jar "$FR" -de kicad/handheld.dsn -do kicad/handheld.ses -inc GND \
     --router.max_passes=150 --router.automatic_neckdown=false --router.job_timeout=00:09:00 \
@@ -26,6 +26,7 @@ done
 mv kicad/best.ses kicad/handheld.ses
 $KPY route.py import 2>&1 | quiet
 python3 cleanup.py
+$KPY fix_islands.py 2>&1 | quiet
 python3 gen_sch.py
 (cd kicad && $KCLI sch erc -o erc.rpt handheld.kicad_sch | grep Found)
 (cd kicad && $KCLI pcb drc --schematic-parity -o drc.rpt handheld.kicad_pcb | grep Found)

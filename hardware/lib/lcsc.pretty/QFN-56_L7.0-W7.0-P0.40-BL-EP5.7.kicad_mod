@@ -85,7 +85,7 @@
 	(fp_line (start 3.50 -3.50) (end 3.50 3.50) (layer F.CrtYd) (width 0.05))
 	(fp_line (start 3.50 3.50) (end -3.50 3.50) (layer F.CrtYd) (width 0.05))
 	(fp_poly (pts (xy -3.576422 2.902433) (xy -3.576422 2.902433) (xy -2.902712 3.576142) (xy -3.576422 3.576142) (xy -3.576422 2.902433)) (stroke (width 0) (type solid)) (fill solid) (layer "F.SilkS"))
-	(model "easy/lcsc.3dshapes/QFN-56_L7.0-W7.0-P0.40-BL-EP5.7.wrl"
+	(model "${KIPRJMOD}/../lib/lcsc.3dshapes/QFN-56_L7.0-W7.0-P0.40-BL-EP5.7.step"
 		(offset (xyz 0.000 0.000 0.000))
 		(scale (xyz 1 1 1))
 		(rotate (xyz 0 0 0))

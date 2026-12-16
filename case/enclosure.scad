@@ -14,6 +14,7 @@
 // through P().  z = 0 is the PCB front.  Mirror-symmetric about x = AXIS_X.
 // ---------------------------------------------------------------------------
 include <layout.scad>
+include <reg_slots.scad>      // bed registration, placed on the routed board by add_slots.py
 
 part = "assembly";
 $fn = 48;
@@ -23,10 +24,18 @@ EDGE_R      = 1.0;    // rounding of the outer edges (front face, cover back)
 BTN_CLR     = 0.25;
 FLANGE_W    = 1.2;
 PROTRUDE    = 1.6;    // caps stand proud of the face by this much
-DIMPLE_R    = 3.5;    // d-pad arm dimples: sphere radius ...
-DIMPLE_DEPTH = 0.45;  // ... and depth (gives a ~3.4 mm dimple)
-WIN_MARGIN  = 0.5;
+WIN_MARGIN  = 0.0;    // window inner edge = panel active area (no visible white border)
+WIN_TRIM_X  = 0.127;  // ...less one dot (0.127 mm pitch) each side: the firmware leaves 3 white
+                      // dots at the sides vs 2 top/bottom, so this evens the visible margin
 WIN_DRAFT   = 30;
+FENCE_CLR   = 0.1;    // display locating fence: glass edge to fence, per side
+FENCE_CLR_X = FENCE_CLR;   // across (a wider batch, 75.98 vs 75.94, fits as it is)
+TAPE_T      = 0.2;    // display bed: double-sided tape recess depth (tape thickness) ...
+TAPE_RIM    = 1.5;    // ... kept this far in from the bed's edge ...
+TAPE_KEEP   = 1.5;    // ... and from the pegs, relief pockets and column notches
+GLASS_SHIFT_X = 0.127; // panel 1 dot (0.127 mm pitch) right of the PCB layout's position (seen from
+                      // the front), to centre the picture in the window as printed
+FENCE_EXTRA = 0.5;    // ...and how far it reaches below its original bottom (glass back + 0.2)
 // Screws go in from the BACK: M2 x 12 through the cover, M2 x 6 at the bottom
 // corners (ISO 7380 hex-socket button head), into M2 nuts embedded in the
 // front shell's columns.  The front face has no holes.
@@ -35,6 +44,23 @@ SCREW_HEAD  = 4.2;    // counterbore in the cover's back (button head is 3.5)
 HEAD_RECESS = 1.3;
 COLUMN_D    = 2 * COLUMN_R;   // front-shell nut column, down to the PCB
 STANDOFF_D  = 6.8;    // cover standoff, PCB back to cover skin
+// RESET: a button in the back cover.  A U-shaped slot through the skin, round
+// at the end, leaves a tongue rooted RST_LEN to the left of the switch,
+// thinned to RST_T from the inside (the outside stays flush); a post under its
+// free end stops RST_GAP above the switch.  Stiff on purpose (~20 N in PLA to
+// press through the gap and the switch's travel), so holding the console can't
+// reset it.  The thin hinge (root to the post's pad, ~2 mm) strains ~4 % at full
+// travel (the switch stops it there): near PLA's limit, comfortable in PETG.
+RST_LEN     = 4.0;    // tongue: root to switch
+RST_W       = 5.0;    // ... width; its free end is a half circle of this diameter
+RST_OFF_Y   = 0;      // ... off the switch's centre (1.6 mm skin left to the side wall)
+RST_OFF_X   = 0;      // the half circle's centre, from the switch's
+RST_T       = 0.8;    // tongue thinned to this on the inside (outside flush), but
+RST_PAD     = 0.5;    // ... left full thickness this far round the post
+RST_SLOT    = 0.4;    // slot width
+RST_POST_D  = 3.0;
+RST_GAP     = 0.4;    // post to switch at rest
+SECTION_X   = 64.0;   // kicad_section: cut through the Wi-Fi module and the RP2354
 NUT_AF      = 4.2;    // M2 nut 4.0 AF + clearance
 NUT_H       = 1.8;    // nut 1.6 + clearance
 NUT_Z0      = 1.0;    // pocket floor height above the PCB front
@@ -83,6 +109,64 @@ module rounded_slab(z0, h, r) {
 }
 
 // ---- front shell --------------------------------------------------------------
+// the glass (+ the fence's clearance) from the fence bottom up, and below that
+// shrinking at 45 deg towards the PCB: what the screw columns must leave clear
+module glass_keepout() {
+    zg = DISPLAY_Z0 + 0.2 - FENCE_EXTRA;
+    g = [GLASS_X0 + GLASS_SHIFT_X - FENCE_CLR_X, GLASS_Y0 - FENCE_CLR, GLASS_W + 2 * FENCE_CLR_X, GLASS_H + 2 * FENCE_CLR];
+    translate([0, 0, zg]) linear_extrude(Z_TOP) rrect(g[0], g[1], g[2], g[3], 0.01);
+    hull() {
+        translate([0, 0, zg]) linear_extrude(0.01) rrect(g[0], g[1], g[2], g[3], 0.01);
+        translate([0, 0, -0.01]) linear_extrude(0.01) rrect(g[0] + zg, g[1] + zg, g[2] - 2 * zg, g[3] - 2 * zg, 0.01);
+    }
+}
+// lanyard: a curved tunnel from the PCB's bottom-centre tooling hole (LANYARD)
+// up and out through the bottom wall; built along +y, then mirrored into board
+// direction (towards the bottom edge).  The boss round it fills the cavity.
+CASE_POSTS_FRONT_ON = false;   // the front shell's side posts (and their pegs): removed
+CASE_POSTS_COVER_ON = false;   // likewise the cover's
+CASE_PEGS_ON = false; // off: the ~1 mm pegs on the side posts (front and cover) snapped off in
+                      // print; the posts stay, clamping the board, without locating it
+LANYARD_ON = false;   // off: the 1.6 mm tunnel was too small to thread; no boss, no hole
+LANYARD_ZB = 0.3;     // tunnel stays vertical up to here, then bends
+module lanyard_at() { translate(concat(P(LANYARD[0], LANYARD[1]), [0])) mirror([0, 1, 0]) children(); }
+module lanyard_boss() {
+    lanyard_at() translate([-2.6, -2.4, 0]) cube([5.2, 2.4 + 2.0, FACE_IN_CTRL + 0.01]);
+}
+module lanyard_tunnel() {
+    r = LANYARD_BEND_R; d = LANYARD_TUNNEL_D; zb = LANYARD_ZB;
+    lanyard_at() {
+        translate([0, 0, -1]) cylinder(d = d, h = zb + 1.01);
+        translate([0, r, zb]) rotate([0, -90, 0]) rotate([0, 0, -90]) rotate_extrude(angle = 90) translate([r, 0]) circle(d = d);
+        translate([0, r, zb + r]) rotate([-90, 0, 0]) cylinder(d = d, h = 10);
+        // small countersink where it leaves the bottom face
+        translate([0, PCB_H - LANYARD[1] - 0.4, zb + r]) rotate([-90, 0, 0]) cylinder(d1 = d, d2 = d + 1.0, h = 0.51);
+    }
+}
+// two stiffening ribs under the face, in the middle of the controls: one down
+// the axis (from below SELECT/HOME to the bottom wall), one across between
+// the D-pad and A/B; from the face down onto the PCB, trimmed RIB_CLR clear of
+// every cap + flange (with its play) and switch body + pads
+RIB_W = 1.2; RIB_CLR = 2.0;    // rib ends stop 2 mm short of every cap flange (+ play) and switch body
+module rib_keepout2d() {
+    dpad2d(FLANGE_W + BTN_CLR + RIB_CLR + 0.2);                      // the D-pad also rocks
+    for (b = [BTN_A, BTN_B]) translate(P(b[0], b[1])) circle(d = BTN_AB_D + 2 * (FLANGE_W + BTN_CLR + RIB_CLR));
+    for (b = [BTN_MENU, BTN_SELECT]) translate(P(b[0], b[1])) circle(d = BTN_MENU_D + 2 * (FLANGE_W + BTN_CLR + RIB_CLR));
+    for (k = SWITCH_POS) translate(P(k[0], k[1])) square([2 * (4.8 + RIB_CLR), 2 * (3.3 + RIB_CLR)], center = true);
+}
+module ctrl_ribs2d() {
+    offset(r = 0.5) offset(r = -0.5) difference() {
+        intersection() {
+            cavity2d();
+            rrect(-10, CTRL_ZONE_Y, PCB_W + 20, PCB_H, 0.01);
+            union() {
+                translate(P(AXIS_X, PCB_H / 2)) square([RIB_W, 2 * PCB_H], center = true);
+                translate(P(AXIS_X, CTRL_Y)) square([2 * CTRL_DX, RIB_W], center = true);
+            }
+        }
+        rib_keepout2d();
+    }
+}
 module front_shell() {
     difference() {
         union() {
@@ -93,22 +177,34 @@ module front_shell() {
                 translate([0, 0, -1]) linear_extrude(FACE_IN_CTRL + 1)
                     intersection() { cavity2d(); rrect(-10, CTRL_ZONE_Y, PCB_W + 20, PCB_H, 0.01); }
             }
-            // screw columns, resting on the PCB: full width around the nut,
-            // narrower above COLUMN_STEP_Z so they clear the edge of the glass
-            for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) {
-                cylinder(r = COLUMN_R, h = COLUMN_STEP_Z);
-                cylinder(r = COLUMN_TOP_R, h = FACE_IN_CTRL + 0.01);
+            // screw columns, resting on the PCB: full width from the PCB to the
+            // face (no step, so no overhang printing face down), minus the glass
+            // pocket where a column reaches it (the top-right one, by the FPC),
+            // that cut tapering out at 45 deg below the glass
+            difference() {
+                for (h = MOUNT_HOLES) translate(concat(P(h[0], h[1]), [0])) cylinder(r = COLUMN_R, h = FACE_IN_CTRL + 0.01);
+                glass_keepout();
             }
+            if (LANYARD_ON) lanyard_boss();
+            linear_extrude(FACE_IN_CTRL + 0.01) ctrl_ribs2d();
+            // case registration (off): a post on each side wall down to the PCB,
+            // pegging into the tooling holes TH1/TH2
+            if (CASE_POSTS_FRONT_ON) difference() {
+                for (q = CASE_PEGS_FRONT) translate(concat(P(q[0], q[1]), [0])) cylinder(r = CASE_POST_R, h = FACE_IN_CTRL + 0.01);
+                glass_keepout();
+            }
+            if (CASE_PEGS_ON)
+                for (q = CASE_PEGS_FRONT) translate(concat(P(q[0], q[1]), [-REG_PEG_H])) peg() circle(d = TOOL_D - 2 * REG_PEG_CLEAR);
             // display locating fence (open around the FPC on the right)
-            translate([0, 0, DISPLAY_Z0 + 0.2]) linear_extrude(FACE_IN_DISP - DISPLAY_Z0 - 0.19)
-              intersection() { cavity2d(); union() {
+            translate([0, 0, DISPLAY_Z0 + 0.2 - FENCE_EXTRA]) linear_extrude(FACE_IN_DISP - DISPLAY_Z0 - 0.19 + FENCE_EXTRA)
+              intersection() { cavity2d(); translate([GLASS_SHIFT_X, 0]) union() {
                 difference() {
                     rrect(GLASS_X0 - 1.45, GLASS_Y0 - 1.45, GLASS_W + 1.45, GLASS_H + 2.9, 0.5);
-                    rrect(GLASS_X0 - 0.25, GLASS_Y0 - 0.25, GLASS_W + 5, GLASS_H + 0.5, 0.01);
+                    rrect(GLASS_X0 - FENCE_CLR_X, GLASS_Y0 - FENCE_CLR, GLASS_W + 5, GLASS_H + 2 * FENCE_CLR, 0.01);
                 }
                 for (s = [-1, 1]) {
                     yy = FPC_CY + s * (FPC_ROOT_W / 2 + 1.5);
-                    rrect(GLASS_X1 + 0.25, s < 0 ? GLASS_Y0 - 1.45 : yy, 0.5,
+                    rrect(GLASS_X1 + FENCE_CLR_X, s < 0 ? GLASS_Y0 - 1.45 : yy, 0.5 + 0.25 - FENCE_CLR_X,
                           s < 0 ? yy - (GLASS_Y0 - 1.45) : GLASS_Y1 + 1.45 - yy, 0.01);
                 }
               } }
@@ -119,8 +215,9 @@ module front_shell() {
             translate([0, 0, NUT_Z0]) cylinder(d = NUT_AF / cos(30), h = NUT_H, $fn = 6);
             translate([0, 0, -1]) cylinder(d = SCREW_CLR, h = BLIND_TOP + 1);
         }
+        if (LANYARD_ON) lanyard_tunnel();
         // display window: rounded corners, bevelled outward
-        win_w = ACTIVE_W + 2 * WIN_MARGIN;
+        win_w = ACTIVE_W + 2 * WIN_MARGIN - 2 * WIN_TRIM_X;
         win_h = ACTIVE_H + 2 * WIN_MARGIN;
         depth = Z_TOP - FACE_IN_DISP;
         grow  = depth * tan(WIN_DRAFT);
@@ -133,10 +230,39 @@ module front_shell() {
         translate([0, 0, FACE_IN_CTRL - 1]) linear_extrude(FACE_T + 2) {
             dpad2d(BTN_CLR);
             for (b = [BTN_A, BTN_B]) translate(P(b[0], b[1])) circle(d = BTN_AB_D + 2 * BTN_CLR);
-            translate(P(BTN_MENU[0], BTN_MENU[1])) circle(d = BTN_MENU_D + 2 * BTN_CLR);
+            for (b = [BTN_MENU, BTN_SELECT]) translate(P(b[0], b[1])) circle(d = BTN_MENU_D + 2 * BTN_CLR);
         }
         for (b = [BTN_A, BTN_B]) translate(concat(P(b[0], b[1]), [Z_TOP - 0.5]))
             cylinder(d1 = BTN_AB_D + 2 * BTN_CLR, d2 = BTN_AB_D + 2 * BTN_CLR + 1.2, h = 0.51);
+    }
+}
+
+// ---- power-switch slider (Game Boy style) --------------------------------------------------
+// The switch's lever stops inside the case; this slider rides in a slot in the
+// cover's left wall: a knob in a notch open at the cover's rim (face recessed, low grip ridges), a block
+// behind the wall too big to pass the slot, and a pocket in the block round the
+// lever.  The block runs up to the switch body, so it can't drift inwards either.
+// Board coordinates: x across the wall, y along the edge (scad -y), depth below z = 0.
+function slider_depth_c() = PCB_T + (PWR_LEVER_Z[0] + PWR_LEVER_Z[1]) / 2;
+module box3(x0, x1, y0, y1, d0, d1) { translate([x0, -y1, -d1]) cube([x1 - x0, y1 - y0, d1 - d0]); }
+module pwr_slot() {
+    c = SLIDER_CLR; kl = SLIDER_KNOB[0]; kh = SLIDER_KNOB[1]; zc = slider_depth_c();
+    // a notch open at the cover's rim, so the cover drops over the slider (already on the lever)
+    box3(-1, HUMP_SKIN + 0.5, min(PWR_LEVER_C) - kl / 2 - c, max(PWR_LEVER_C) + kl / 2 + c, PCB_T - 1, zc + kh / 2 + c);
+}
+module pwr_slider(lc = PWR_LEVER_C[0]) {          // at the lever position lc (board y of the lever centre)
+    kl = SLIDER_KNOB[0]; kh = SLIDER_KNOB[1]; zc = slider_depth_c();
+    bx0 = HUMP_SKIN + 0.1; bx1 = PWR_SW[0] - 2.2 - 0.15;         // wall inside face .. switch body front
+    difference() {
+        union() {
+            box3(SLIDER_RECESS, bx0 + 0.01, lc - kl / 2, lc + kl / 2, PCB_T + SLIDER_CLR, zc + kh / 2);   // knob: fills the notch
+            box3(bx0, bx1, lc - kl / 2 - SLIDER_OVER[0], lc + kl / 2 + SLIDER_OVER[0],                     // block
+                 max(PCB_T + 0.4, zc - kh / 2 - SLIDER_OVER[1]), zc + kh / 2 + SLIDER_OVER[1]);
+            for (i = [-1:1]) box3(SLIDER_RECESS - 0.25, SLIDER_RECESS + 0.01, lc + i * 1.2 - 0.25, lc + i * 1.2 + 0.25,
+                                  PCB_T + 0.6, zc + kh / 2 - 0.3);                                            // grip ridges
+        }
+        box3(PWR_SW[0] - 6.2 - SLIDER_CLR, bx1 + 1, lc - 1 - SLIDER_CLR, lc + 1 + SLIDER_CLR,               // lever pocket
+             PCB_T + PWR_LEVER_Z[0] - SLIDER_CLR, PCB_T + PWR_LEVER_Z[1] + SLIDER_CLR);
     }
 }
 
@@ -153,72 +279,307 @@ module cover() {
                 translate([0, 0, -PCB_T - HUMP_DEPTH - 0.01]) linear_extrude(HUMP_DEPTH + 0.01) cover2d();
                 translate(concat(P(h[0], h[1]), [-30])) cylinder(d = STANDOFF_D, h = 30 - PCB_T);
             }
+            // case registration (off): a post on each side wall up to the PCB,
+            // pegging into the holes below the tooling holes
+            if (CASE_POSTS_COVER_ON) for (q = CASE_PEGS_COVER) intersection() {
+                translate([0, 0, -PCB_T - HUMP_DEPTH - 0.01]) linear_extrude(HUMP_DEPTH + 0.01) cover2d();
+                translate(concat(P(q[0], q[1]), [-PCB_T - HUMP_DEPTH - 0.01])) cylinder(r = CASE_POST_R, h = HUMP_DEPTH + 0.01);
+            }
+            if (CASE_PEGS_ON)
+                for (q = CASE_PEGS_COVER) translate(concat(P(q[0], q[1]), [-PCB_T + REG_PEG_H])) mirror([0, 0, 1]) peg() circle(d = CASE_PEG_D);
+            // RESET: post under the flexing tongue, stopping RST_GAP short of the switch
+            translate(concat(P(RUN_BTN[0], RUN_BTN[1]), [-PCB_T - HUMP_DEPTH - 0.01]))
+                cylinder(d = RST_POST_D, h = HUMP_DEPTH - RUN_BTN_H - RST_GAP + 0.01);
+            // speaker retaining ring round the pocket, with a notch for its leads and
+            // gaps where the snap tabs stand
+            translate(concat(P(SPK_C[0], SPK_C[1]), [-PCB_T - HUMP_DEPTH - 0.01])) difference() {
+                cylinder(d = SPK_FIT_D + 2.0, h = SPK_RING_H + 0.01);
+                translate([0, 0, -1]) cylinder(d = SPK_FIT_D, h = SPK_RING_H + 2);
+                rotate(-90)        // leads exit downwards, to the gap under the battery fence and on to J4
+                    translate([SPK_FIT_D / 2 - 2, -2, -1]) cube([5, 4, SPK_RING_H + 2]);
+                for (a = [0, 180]) rotate(a) spk_spring_back();   // springs: 0.8 thick, room behind
+            }
+            for (a = [0, 180]) translate(concat(P(SPK_C[0], SPK_C[1]), [0])) rotate(a) spk_hook();
+            for (x = SPK_CLIPS_X) spk_clip(x);
             // battery fence
             translate([0, 0, -PCB_T - HUMP_DEPTH - 0.01]) linear_extrude(1.5) difference() {
                 rrect(BATTERY[0] - 1.6, BATTERY[1] - 1.6, BATTERY[2] + 3.2, BATTERY[3] + 3.2, 1);
                 rrect(BATTERY[0] - 0.4, BATTERY[1] - 0.4, BATTERY[2] + 0.8, BATTERY[3] + 0.8, 0.5);
-                rrect(BATTERY[0] + BATTERY[2] - 10, BATTERY[1] + BATTERY[3] - 1, 10, 4, 0.01); // leads
+                rrect(BATTERY[0] - 2, BATTERY[1] + BATTERY[3] - 8, 10, 12, 0.01);   // leads out to the JST (bottom-left)
             }
+        }
+        // power switch: slot through the left wall for the slider's knob (both positions)
+        pwr_slot();
+        // speaker: pocket in the skin, grille through what's left of it
+        translate(concat(P(SPK_C[0], SPK_C[1]), [-PCB_T - HUMP_DEPTH - SPK_POCKET])) {
+            cylinder(d = SPK_FIT_D, h = SPK_POCKET + 0.02);
+            for (a = [0, 180]) rotate(a) spk_spring_under();   // springs free below (pocket depth only)
+            for (i = [-4:4], j = [-4:4]) let(x = (i + (j % 2) / 2) * 2.2, y = j * 1.9)
+                if (norm([x, y]) <= 7.0) translate([x, y, -HUMP_SKIN]) cylinder(d = 1.2, h = HUMP_SKIN + 0.1);
         }
         // screws from the back: clearance + flush counterbore for the head
         for (h = SCREWS_COVER) translate(concat(P(h[0], h[1]), [0])) {
             translate([0, 0, -30]) cylinder(d = SCREW_CLR, h = 40);
             translate([0, 0, Z_BACK_MIN - 1]) cylinder(d = SCREW_HEAD, h = 1 + HEAD_RECESS);
         }
-        // locating recess for the adhesive flex antenna on the ceiling
-        translate([0, 0, -PCB_T - HUMP_DEPTH - 0.4]) linear_extrude(0.41)
-            rrect(ANT_POCKET[0], ANT_POCKET[1], ANT_POCKET[2], ANT_POCKET[3], 1);
         // USB-C, centred on the top edge
         translate([USB_X, 0, USB_Z]) rotate([90, 0, 0]) linear_extrude(10, center = true)
-            offset(r = 1.2) square([USB_W + 0.6 - 2.4, USB_H + 0.6 - 2.4], center = true);
-        // BOOT / RESET: two small holes side by side in the right-hand side wall
-        for (y = [SIDE_BTN_Y[0], SIDE_BTN_Y[1]]) translate([PCB_W, -y, SIDE_BTN_Z])
-            rotate([0, 90, 0]) cylinder(d = 2.0, h = 2 * HUMP_SKIN + 1, center = true);
+            offset(r = 1.2) square([USB_W + 1.0 - 2.4, USB_H + 1.0 - 2.4], center = true);   // 0.5 mm all round
+        // RESET: a tongue cut out of the back skin by a U-shaped slot, rooted on
+        // the left; its free end carries the post down to the switch
+        rst_slot();
+    }
+}
+
+// ---- battery placement jig ---------------------------------------------------------------
+// The cover's shell (walls, back, standoffs, USB-C and switch cut-outs) with a
+// window the battery's outline through the back, carried on as a guide tube to
+// BJIG_TUBE_GAP off the PCB (clear of the parts round the battery), and pegs on
+// the standoffs into the screw holes.  Taped battery in through the window,
+// pressed onto the PCB, jig lifted off (the lead notch is open all the way).
+BJIG_CLR      = 0.3;    // battery to window, each side
+BJIG_TUBE_T   = 1.2;    // guide tube wall
+BJIG_TUBE_GAP = 2.0;    // tube end to the PCB's back
+BJIG_PEG_H    = 1.2;    // pegs into the screw holes
+module bjig_batt2d(g) {
+    translate(P(BATTERY[0] - g, BATTERY[1] + BATTERY[3] + g)) square([BATTERY[2] + 2 * g, BATTERY[3] + 2 * g]);
+}
+module bjig_notch2d() {      // where the leads leave (as the cover's battery fence)
+    rrect(BATTERY[0] - 2, BATTERY[1] + BATTERY[3] - 8, 10, 12, 0.01);
+}
+module battery_jig() {
+    zin = -PCB_T - HUMP_DEPTH;                               // the back's inner face
+    difference() {
+        union() {
+            difference() {
+                rounded_slab(-PCB_T, -(HUMP_DEPTH + HUMP_SKIN), EDGE_R + 1.0) cover2d();
+                translate([0, 0, zin]) linear_extrude(HUMP_DEPTH + 1) offset(delta = -HUMP_SKIN) cover2d();
+            }
+            for (h = SCREWS_COVER) {
+                intersection() {
+                    translate([0, 0, zin - 0.01]) linear_extrude(HUMP_DEPTH + 0.01) cover2d();
+                    translate(concat(P(h[0], h[1]), [-30])) cylinder(d = STANDOFF_D, h = 30 - PCB_T);
+                }
+                translate(concat(P(h[0], h[1]), [-PCB_T - 0.01])) {
+                    cylinder(d = MOUNT_HOLE_D - 0.25, h = BJIG_PEG_H - 0.3 + 0.01, $fn = 32);
+                    translate([0, 0, BJIG_PEG_H - 0.3]) cylinder(d1 = MOUNT_HOLE_D - 0.25, d2 = MOUNT_HOLE_D - 0.85, h = 0.3, $fn = 32);
+                }
+            }
+            // guide tube
+            translate([0, 0, zin - 0.01]) linear_extrude(HUMP_DEPTH - BJIG_TUBE_GAP + 0.01) difference() {
+                bjig_batt2d(BJIG_CLR + BJIG_TUBE_T);
+                bjig_batt2d(BJIG_CLR);
+            }
+        }
+        translate([0, 0, Z_BACK_MIN - 1]) linear_extrude(20) {
+            bjig_batt2d(BJIG_CLR);                            // window
+            intersection() {                                  // leads: open right through (not the outer wall)
+                bjig_notch2d();
+                offset(delta = -HUMP_SKIN) cover2d();
+            }
+        }
+        pwr_slot();
+        translate([USB_X, 0, USB_Z]) rotate([90, 0, 0]) linear_extrude(10, center = true)
+            offset(r = 1.2) square([USB_W + 1.0 - 2.4, USB_H + 1.0 - 2.4], center = true);
+        // the tube stops short of the USB-C body (it hangs ~3.3 mm off the PCB)
+        translate([USB_X - 5.5, -8.0, -5.5]) cube([11, 8.1, 5.5]);
     }
 }
 
 // ---- caps ---------------------------------------------------------------------------
-module dpad_cap() {
+DPAD_NUB_H  = 0.6;    // D-pad nubs on the switch plungers (three 0.2 mm layers; test version 6) ...
+DPAD_NUB_D  = 3.2;    // ... (the plunger is 3.0 square; the switch body below clears it)
+DPAD_PIVOT_GAP = 0.2; // pivot tip above the PCB at rest (the B3FS travels ~0.25)
+DPAD_LIP_IN = 0.6;    // flange band under the arms' edge, below the body
+DPAD_PIVOT  = false;  // central rocking pillar: off (it printed badly and caught; rocks on the nubs)
+DPAD_FLANGE_T = FLANGE_T;   // flange thickness (as the round caps), whatever the nub height
+SPK_REAL_D  = 19.98;  // the speaker as measured (layout's SPK_D is the nominal 20)
+SPK_FIT_D   = SPK_REAL_D + 0.15;   // pocket and ring: a snug fit
+SPK_LIP     = 1.50;   // the speaker's full-width rim is this tall (its front face down)
+SPK_SPRING_L = 12.0;  // snap springs (two ring sections, either side): arc length ...
+SPK_SPRING_T = 0.8;   // ... radial thickness ...
+SPK_SPRING_GAP = 0.4; // ... room behind them to flex outwards ...
+SPK_HOOK_L  = 3.0;    // ... the hook in the middle of each: arc length ...
+SPK_HOOK    = 0.25;   // ... and how far it reaches over the lip
+// Speaker leads: separate U clips along the cover's USB-C edge, open towards
+// the PCB (clear of the USB-C opening)
+SPK_CLIPS_X = [18.0, 30.0, 62.0, 74.0];   // clip centres along the wall (board x)
+SPK_CLIP_L  = 3.0;    // along the wall
+SPK_CLIP_W  = 1.4;    // round seat for the leads ...
+SPK_CLIP_MOUTH = 0.9; // ... under a narrower mouth (the lips flex to let them in)
+SPK_CLIP_H  = 3.0;    // clip height
+SPK_CLIP_T  = 0.6;    // walls and floor
+SPK_CLIP_Y  = 1.4;    // the wall's inner face (board y)
+CAP_PLAY    = 0.5;    // the D-pad resting on its switches: flange top this far under the face
+                      // (0.1 was too little: a rocking D-pad arm stuck; a 0.4 mm shim freed it)
+ROUND_PLAY  = 0.1;    // the round caps don't rock: 0.1 and their full 0.8 mm flange
+CAP_GROW    = 0.1;    // all caps 0.1 mm bigger all round than their openings' nominal shape
+                      // (0.15 mm clearance instead of BTN_CLR's 0.25: less sliding about)
+CAP_LIP_BOT = FACE_IN_CTRL - 0.1 - FLANGE_T;   // the D-pad flange's bottom (3.1: clear of the switches)
+// test variants, numbered on the underside: [pivot gap, nub height, nub extra]
+// (nub extra: the nubs reach this much further down, the rest of the cap unchanged)
+DPAD_VARIANTS = [[0.1, 0.2], [0.1, 0.4], [0.1, 0.6],
+                 [0.2, 0.2], [0.2, 0.4], [0.2, 0.6],
+                 [0.3, 0.2], [0.3, 0.4], [0.3, 0.6],
+                 [0.2, 0.8],
+                 [0.2, 0.6, 0.2]];   // 11: as 6, its nubs 0.2 mm longer (same body and flange)
+module dpad_cap(gap = DPAD_PIVOT_GAP, nub_h = DPAD_NUB_H, label = "", nub_extra = 0) {
     top = Z_TOP + PROTRUDE;
+    bot = SW_PLUNGER_TOP + nub_h - 0.01;        // the nubs rest on the plungers
+    f0 = CAP_LIP_BOT;                            // flange bottom
+    f1 = FACE_IN_CTRL - CAP_PLAY;                // flange top: CAP_PLAY under the face at rest, so
+                                                 // the side that lifts when an arm is pressed (it
+                                                 // rocks on the nubs) clears the face
+    g = CAP_GROW;
     difference() {
-        dpad_cap_solid();
-        // thumb dimples near the tip of each arm
-        for (k = [[0, -1], [0, 1], [-1, 0], [1, 0]])
-            translate(concat(P(DPAD_C[0] + k[0] * (DPAD_SPAN / 2 - 3.2), DPAD_C[1] + k[1] * (DPAD_SPAN / 2 - 3.2)),
-                             [top + DIMPLE_R - DIMPLE_DEPTH]))
-                sphere(r = DIMPLE_R, $fn = 48);
+        union() {
+            translate([0, 0, bot]) linear_extrude(top - bot - 0.6) dpad2d(g);
+            for (i = [0:2]) translate([0, 0, top - 0.6 + i * 0.2])
+                linear_extrude(0.2 + (i < 2 ? 0.01 : 0)) dpad2d(g - 0.2 * i);
+            // flange: a constant thickness.  Below the body it's a band from
+            // DPAD_LIP_IN inside the arms' outline out to the rim, so it joins
+            // the cap across its whole width (a rim alone, joined by one
+            // 0.2 mm layer, snapped off)
+            // rim outside the arms: f0..f1
+            translate([0, 0, f0]) linear_extrude(f1 - f0) difference() { dpad2d(FLANGE_W + g); dpad2d(g - 0.01); }
+            // band under the arms' edge, up into the body: joins the rim to it
+            if (f0 < bot) translate([0, 0, f0]) linear_extrude(bot - f0 + 0.01)
+                difference() { dpad2d(g + 0.01); dpad2d(g - DPAD_LIP_IN); }
+            for (k = [[0, -1], [0, 1], [-1, 0], [1, 0]])
+                translate(concat(P(DPAD_C[0] + k[0] * DPAD_OFFSET, DPAD_C[1] + k[1] * DPAD_OFFSET),
+                                 [SW_PLUNGER_TOP - 0.01 - nub_extra]))
+                    cylinder(d = DPAD_NUB_D, h = nub_h + nub_extra + 0.01);
+            // rocking pivot (off): rounded tip `gap` above the PCB at rest
+            if (DPAD_PIVOT) {
+                pz = gap + 1.5;
+                translate(concat(P(DPAD_C[0], DPAD_C[1]), [pz])) cylinder(d = 3.0, h = bot - pz + 0.01);
+                translate(concat(P(DPAD_C[0], DPAD_C[1]), [pz])) sphere(d = 3.0, $fn = 24);
+            }
+        }
+        // variant number, engraved into the underside of the down arm
+        if (label != "")
+            translate(concat(P(DPAD_C[0], DPAD_C[1] + 3.6), [bot - 0.01])) mirror([0, 1, 0])   // reads upright on the bed
+                linear_extrude(0.31) text(label, size = 2.6, halign = "center", valign = "center",
+                                          font = "Liberation Sans:style=Bold");
     }
 }
-module dpad_cap_solid() {
-    top = Z_TOP + PROTRUDE;
-    bot = SW_PLUNGER_TOP + 0.15;
-    translate([0, 0, bot]) linear_extrude(top - bot - 0.6) dpad2d();
-    for (i = [0:2]) translate([0, 0, top - 0.6 + i * 0.2])
-        linear_extrude(0.2 + (i < 2 ? 0.01 : 0)) dpad2d(-0.2 * i);
-    translate([0, 0, bot]) linear_extrude(FLANGE_T) dpad2d(FLANGE_W);
-    for (k = [[0, -1], [0, 1], [-1, 0], [1, 0]])
-        translate(concat(P(DPAD_C[0] + k[0] * DPAD_OFFSET, DPAD_C[1] + k[1] * DPAD_OFFSET),
-                         [SW_PLUNGER_TOP - 0.01]))
-            cylinder(d = 2.6, h = 0.17);
-    translate(concat(P(DPAD_C[0], DPAD_C[1]), [0.6])) cylinder(d = 3.0, h = bot - 0.59);
-    translate(concat(P(DPAD_C[0], DPAD_C[1]), [0.6])) sphere(d = 3.0, $fn = 24);
-}
-module round_cap(c, d) {
+module round_cap(c, d0) {
+    d = d0 + 2 * CAP_GROW;
     top = Z_TOP + PROTRUDE;
     bot = SW_PLUNGER_TOP;
     translate(concat(P(c[0], c[1]), [bot])) {
-        cylinder(d = d + 2 * FLANGE_W, h = FLANGE_T);
+        cylinder(d = d + 2 * FLANGE_W, h = FACE_IN_CTRL - ROUND_PLAY - bot);   // flange top ROUND_PLAY under the face
         cylinder(d = d, h = top - bot - 0.8);
         translate([0, 0, top - bot - 0.8]) cylinder(d1 = d, d2 = d - 1.2, h = 0.8);
     }
 }
 
+// ---- speaker lead clips ------------------------------------------------------------------
+module spk_clip(x) {
+    d = SPK_CLIP_W + 2 * SPK_CLIP_T;         // out from the wall
+    r = SPK_CLIP_W / 2;
+    zc = SPK_CLIP_T + r;                     // seat centre, above the skin
+    // profile across the wall (X = board -y, Y = height), extruded along x
+    translate([x - SPK_CLIP_L / 2, 0, -PCB_T - HUMP_DEPTH - 0.01]) rotate([90, 0, 90])
+        linear_extrude(SPK_CLIP_L) difference() {
+            hull() {
+                translate([-SPK_CLIP_Y - d, 0]) square([d + 0.01, 0.01]);
+                for (u = [-SPK_CLIP_Y - d + SPK_CLIP_T, -SPK_CLIP_Y - SPK_CLIP_T])   // rounded lips
+                    translate([u, SPK_CLIP_H - SPK_CLIP_T]) circle(r = SPK_CLIP_T, $fn = 24);
+                translate([-SPK_CLIP_Y - 0.01, 0]) square([0.01, SPK_CLIP_H]);     // flush on the wall
+            }
+            translate([-SPK_CLIP_Y - d / 2, zc]) circle(r = r, $fn = 32);           // seat
+            translate([-SPK_CLIP_Y - d / 2 - SPK_CLIP_MOUTH / 2, zc]) square([SPK_CLIP_MOUTH, SPK_CLIP_H]);   // mouth
+        }
+}
+
+// ---- speaker snap springs --------------------------------------------------------------
+// Two sections of the retaining ring are springs: SPK_SPRING_L of arc, held
+// only at their ends (the pocket is widened under them, inside the skin, and
+// there's room behind them), each with a hook in the middle whose flat
+// underside sits on the speaker's lip (SPK_LIP above the pocket floor) and a
+// ramp above it.  Pressed in, the speaker bows the springs out (a beam held
+// at both ends: ~1.7 % strain for SPK_HOOK), then they snap over the lip.
+// Nothing reaches the outer skin.  Built about +x, speaker centre at the origin.
+function spk_floor() = -PCB_T - HUMP_DEPTH - SPK_POCKET;          // the speaker's front face sits here
+function spk_angle(l) = l / (SPK_FIT_D / 2) * 180 / PI;            // arc length -> degrees
+module spk_arc(l) { rotate(-spk_angle(l) / 2) rotate_extrude(angle = spk_angle(l), $fn = 96) children(); }
+// under the spring: the pocket widened (z relative to the pocket floor)
+module spk_spring_under() {
+    spk_arc(SPK_SPRING_L) translate([SPK_FIT_D / 2 - 0.01, -0.01]) square([SPK_SPRING_T + SPK_SPRING_GAP + 0.01, SPK_POCKET + 0.04]);
+}
+// behind the spring, in the ring (z relative to the ring's base)
+module spk_spring_back() {
+    spk_arc(SPK_SPRING_L) translate([SPK_FIT_D / 2 + SPK_SPRING_T, -1]) square([SPK_SPRING_GAP + 2, SPK_RING_H + 3]);
+}
+module spk_hook() {
+    r = SPK_FIT_D / 2;
+    zl = spk_floor() + SPK_LIP;                                     // the lip's top
+    zt = -PCB_T - HUMP_DEPTH + SPK_RING_H;                          // the ring's top
+    spk_arc(SPK_HOOK_L) polygon([[r + 0.01, zl], [r - SPK_HOOK, zl], [r - SPK_HOOK, zl + 0.15], [r + 0.01, zt]]);
+}
+
+// ---- reset button: the slot round the tongue -----------------------------------------------
+// The tongue in 2D (board coords, before P): a stadium end round the switch,
+// straight back to the root; grown by g
+module rst_tongue(g = 0) {
+    c = [RUN_BTN[0] + RST_OFF_X, -(RUN_BTN[1] + RST_OFF_Y)];
+    x0 = RUN_BTN[0] - RST_LEN;
+    translate(c) circle(r = RST_W / 2 + g, $fn = 64);
+    translate([x0 - 1, c[1] - RST_W / 2 - g]) square([c[0] - x0 + 1, RST_W + 2 * g]);
+}
+module rst_slot() {
+    x0 = RUN_BTN[0] - RST_LEN;               // root (stays attached)
+    translate([0, 0, Z_BACK_MIN - 1]) linear_extrude(1 + HUMP_SKIN + 0.02)      // through the skin
+        difference() {
+            rst_tongue(RST_SLOT);
+            rst_tongue(0);
+            translate([x0 - 1000, -500]) square(1000);                    // open at the root
+        }
+    // thin the tongue from the inside, leaving a pad under the post
+    translate([0, 0, Z_BACK_MIN + RST_T]) linear_extrude(HUMP_SKIN - RST_T + 0.01)
+        difference() {
+            intersection() { rst_tongue(0); translate([x0, -500]) square(1000); }
+            translate(P(RUN_BTN[0], RUN_BTN[1])) circle(d = RST_POST_D + 2 * RST_PAD, $fn = 48);
+        }
+}
+
 // ---- display bed -----------------------------------------------------------------------
+// Solid plate under the whole glass (the display is supported everywhere), with
+// pegs underneath that drop into the PCB's registration hole and slot (placed
+// by add_slots.py, case/reg_slots.scad), so bed and display sit in one place.  Relief pockets underneath clear
+// the USB-C shell legs' solder that pokes through the board's front.
+module peg() {            // REG_PEG_H tall extrusion of the child outline, chamfered tip as a lead-in
+    hull() {
+        linear_extrude(0.01) offset(delta = -0.3) children();
+        translate([0, 0, 0.35]) linear_extrude(REG_PEG_H - 0.35 + 0.01) children();
+    }
+}
+module reg_oval(l, w) { hull() for (s = [-1, 1]) translate([s * (l - w) / 2, 0]) circle(d = w); }
 module display_bed() {
-    linear_extrude(DISPLAY_BED_T) difference() {
-        rrect(GLASS_X0 + 0.2, GLASS_Y0 + 0.2, GLASS_W - 0.4, GLASS_H - 0.4, 0.5);
-        rrect(GLASS_X0 + 3.2, GLASS_Y0 + 3.2, GLASS_W - 6.4, GLASS_H - 6.4, 0.5);
-        for (h = MOUNT_HOLES) translate(P(h[0], h[1])) circle(r = COLUMN_R + 0.3);   // column notches
+    difference() {
+        union() {
+            linear_extrude(DISPLAY_BED_T) difference() {
+                rrect(GLASS_X0 + 0.2, GLASS_Y0 + 0.2, GLASS_W - 0.4, GLASS_H - 0.4, 0.5);
+                for (h = MOUNT_HOLES) translate(P(h[0], h[1])) circle(r = COLUMN_R + 0.3);   // column notches
+            }
+            // pegs into the PCB's registration hole and slot (positions from add_slots.py)
+            c = 2 * REG_PEG_CLEAR;
+            translate(concat(P(REG_HOLE[0], REG_HOLE[1]), [-REG_PEG_H])) peg() circle(d = REG_HOLE_D - c);
+            translate(concat(P(REG_SLOT[0], REG_SLOT[1]), [-REG_PEG_H])) rotate(-REG_SLOT[2])
+                peg() reg_oval(REG_SLOT_L - c, REG_SLOT_W - c);
+        }
+        for (r = BED_RELIEFS) translate(concat(P(r[0], r[1]), [-0.01])) cylinder(r = r[2], h = 1.8);   // 0.9 mm of bed left above
+        // tape recess: the underside sunk by the tape's thickness, so the bed can
+        // be double-side taped to the PCB and still sit at the same height; clear
+        // of the edge, the pegs, the relief pockets and the column notches
+        translate([0, 0, -0.01]) linear_extrude(TAPE_T + 0.01) difference() {
+            rrect(GLASS_X0 + 0.2 + TAPE_RIM, GLASS_Y0 + 0.2 + TAPE_RIM, GLASS_W - 0.4 - 2 * TAPE_RIM, GLASS_H - 0.4 - 2 * TAPE_RIM, 0.5);
+            translate(P(REG_HOLE[0], REG_HOLE[1])) circle(d = REG_HOLE_D + 2 * TAPE_KEEP);
+            translate(P(REG_SLOT[0], REG_SLOT[1])) rotate(-REG_SLOT[2]) reg_oval(REG_SLOT_L + 2 * TAPE_KEEP, REG_SLOT_W + 2 * TAPE_KEEP);
+            for (r = BED_RELIEFS) translate(P(r[0], r[1])) circle(r = r[2] + TAPE_KEEP);
+            for (h = MOUNT_HOLES) translate(P(h[0], h[1])) circle(r = COLUMN_R + 0.3 + TAPE_KEEP);
+        }
     }
 }
 
@@ -246,36 +607,80 @@ module fpc_jig() {
 // ---- assembly stand-ins ------------------------------------------------------------------------
 SWITCH_POS = [[DPAD_C[0], DPAD_C[1] - DPAD_OFFSET], [DPAD_C[0], DPAD_C[1] + DPAD_OFFSET],
               [DPAD_C[0] - DPAD_OFFSET, DPAD_C[1]], [DPAD_C[0] + DPAD_OFFSET, DPAD_C[1]],
-              BTN_A, BTN_B, BTN_MENU];
+              BTN_A, BTN_B, BTN_MENU, BTN_SELECT];
 module pcb_model() {
     color("#1d4d2b") translate([0, 0, -PCB_T]) linear_extrude(PCB_T) pcb2d();
-    color("silver") translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+    color("silver") translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
     color("dimgray") for (s = SWITCH_POS) translate(concat(P(s[0], s[1]), [0])) translate([-3, -3, 0]) cube([6, 6, SW_PLUNGER_TOP]);
     color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
         cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
-    color("steelblue") translate([ESP_C[0] - ESP_W / 2, -ESP_C[1] - ESP_L / 2, -PCB_T - 0.9]) cube([ESP_W, ESP_L, 0.9]);  // ESP32-S3 QFN
-    color("silver") for (y = [SIDE_BTN_Y[0], SIDE_BTN_Y[1]])                                                   // side buttons
-        translate([SIDE_BTN_PLUNGER_X - 0.84 - 2.55, -y - 2.25, -PCB_T - 3.4]) cube([2.55, 4.5, 3.4]);
+    color("dimgray") translate([RP_C[0] - RP_W / 2, -RP_C[1] - RP_L / 2, -PCB_T - 0.9]) cube([RP_W, RP_L, 0.9]);   // RP2354A
+    color("steelblue") translate([WIFI_X0, -WIFI_Y0 - WIFI_L, -PCB_T - 3.0]) cube([WIFI_W, WIFI_L, 3.0]);       // ESP-12F
+    color("silver") translate(concat(P(RUN_BTN[0], RUN_BTN[1]), [-PCB_T - RUN_BTN_H])) translate([-2.55, -2.55, 0])
+        cube([5.1, 5.1, RUN_BTN_H]);                                                                           // RESET
     color("black") translate([0, 0, -PCB_T - 1.0]) linear_extrude(1.0)                                      // FPC connector
         rrect(FPC_CONN_MOUTH_X - 3.8, FPC_CONN_Y - 3.5, 3.8, 7.0, 0.2);
     color("silver") translate([USB_X - USB_W / 2, -7.3, -PCB_T - USB_H]) cube([USB_W, 7.3, USB_H]);
     // button-head screws at the bottom corners, heads on the bare PCB back
     color("silver") for (h = SCREWS_BOTTOM) translate(concat(P(h[0], h[1]), [-PCB_T - 1.3])) cylinder(d1 = 2.6, d2 = 3.5, h = 1.3);
 }
-module caps() { dpad_cap(); round_cap(BTN_A, BTN_AB_D); round_cap(BTN_B, BTN_AB_D); round_cap(BTN_MENU, BTN_MENU_D); }
+module caps() { dpad_cap(); round_cap(BTN_A, BTN_AB_D); round_cap(BTN_B, BTN_AB_D); round_cap(BTN_MENU, BTN_MENU_D); round_cap(BTN_SELECT, BTN_MENU_D); }
 
 // ---- part selector -------------------------------------------------------------------------------
+module cut() { difference() { children(); translate([SECTION_X, -200, -100]) cube([200, 400, 200]); } }
 module to_bed(c, zbot) { translate(concat(-P(c[0], c[1]), [-zbot])) children(); }
 
 if (part == "front")         translate([0, 0, Z_TOP]) rotate([180, 0, 0]) front_shell();  // face down
 else if (part == "cover")    translate([0, 0, -Z_BACK_MIN]) cover();                      // back face down
-else if (part == "dpad")     to_bed(DPAD_C, -0.9) dpad_cap();
+else if (part == "battery_jig") translate([0, 0, -Z_BACK_MIN]) battery_jig();           // back face down
+else if (part == "battery_jig_asm") battery_jig();
+else if (part == "dpad")     translate([0, 0, Z_TOP + PROTRUDE]) rotate([180, 0, 0])   // top face down
+                                 translate(concat(-P(DPAD_C[0], DPAD_C[1]), [0])) dpad_cap();
+else if (part == "dpad_v")   translate([0, 0, Z_TOP + PROTRUDE]) rotate([180, 0, 0])   // test variant VARIANT (1-9)
+                                 translate(concat(-P(DPAD_C[0], DPAD_C[1]), [0]))
+                                     dpad_cap(DPAD_VARIANTS[VARIANT - 1][0], DPAD_VARIANTS[VARIANT - 1][1], str(VARIANT),
+                                              len(DPAD_VARIANTS[VARIANT - 1]) > 2 ? DPAD_VARIANTS[VARIANT - 1][2] : 0);
 else if (part == "btn_ab")   { to_bed(BTN_A, SW_PLUNGER_TOP) round_cap(BTN_A, BTN_AB_D);
                                translate([14, 0, 0]) to_bed(BTN_B, SW_PLUNGER_TOP) round_cap(BTN_B, BTN_AB_D); }
-else if (part == "btn_menu") to_bed(BTN_MENU, SW_PLUNGER_TOP) round_cap(BTN_MENU, BTN_MENU_D);
-else if (part == "display_bed") display_bed();
+else if (part == "btn_menu") { to_bed(BTN_MENU, SW_PLUNGER_TOP) round_cap(BTN_MENU, BTN_MENU_D);       // HOME + SELECT
+                               translate([10, 0, 0]) to_bed(BTN_SELECT, SW_PLUNGER_TOP) round_cap(BTN_SELECT, BTN_MENU_D); }
+else if (part == "display_bed") translate([0, 0, DISPLAY_BED_T]) rotate([180, 0, 0]) display_bed();   // display face down, pegs up
+else if (part == "pwr_slider") translate([0, 0, PWR_SW[0] - 2.2 - 0.15]) rotate([0, 90, 0]) pwr_slider();   // block down, ridged knob up
+else if (part == "slider_asm") pwr_slider();
 else if (part == "fpc_jig")  translate([0, 0, PCB_T + 1]) fpc_jig();
 else if (part == "board")    pcb_model();
+// assembled positions (for the fit check against the KiCad board, and renders)
+else if (part == "front_asm")   front_shell();
+else if (part == "cover_asm")   cover();
+else if (part == "caps_asm")    caps();
+else if (part == "bed_asm")     display_bed();
+else if (part == "glass_asm")   translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+else if (part == "speaker_asm") translate(concat(P(SPK_C[0], SPK_C[1]), [-PCB_T - HUMP_DEPTH - SPK_POCKET]))
+                                    cylinder(d = SPK_D, h = SPK_T);
+else if (part == "battery_asm") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
+                                    cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
+// the real board (KiCad export, case/board/board_full.stl) inside the case
+else if (part == "kicad_closed") {
+    color("#1d4d2b") translate([0, 0, -PCB_T]) import("board/board_full.stl");
+    color("#2f7a7a", 0.5) front_shell(); color("#2f7a7a", 0.5) cover(); color("orange") caps();
+    color("white") display_bed(); color("silver") translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+    color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
+}
+else if (part == "kicad_section") {     // cut at x = SECTION_X, looking from +x
+    color("#1d4d2b") cut() translate([0, 0, -PCB_T]) import("board/board_full.stl");
+    color("#2f7a7a") cut() front_shell(); color("#2f7a7a") cut() cover(); color("orange") cut() caps();
+    color("white") cut() display_bed();
+    color("silver") cut() translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+    color("tan") cut() translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
+}
+else if (part == "kicad_exploded") {
+    color("#1d4d2b") translate([0, 0, -PCB_T]) import("board/board_full.stl");
+    color("lightgray", 0.55) translate([0, 0, 12]) front_shell();
+    color("gray") translate([0, 0, -16]) cover();
+    color("orange") translate([0, 0, 12]) caps();
+    color("white") translate([0, 0, 6]) display_bed();
+    color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4] - 8]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
+}
 else if (part == "closed")   { pcb_model(); color("#2f7a7a") front_shell(); color("#2f7a7a") cover(); color("orange") caps(); color("white") display_bed(); }
 else {
     pcb_model();

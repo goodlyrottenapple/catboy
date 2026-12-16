@@ -162,7 +162,7 @@ def main():
 
     out = [f'(kicad_sch (version 20231120) (generator "memlcd-gen_sch") (generator_version "1.0")',
            f'  (uuid "{ROOT}") (paper "A2")',
-           '  (title_block (title "memlcd handheld") (comment 1 "Generated from hardware/circuit.py -- edit that, not this file"))',
+           '  (title_block (title "CatBoy") (comment 1 "Generated from hardware/circuit.py -- edit that, not this file"))',
            "  (lib_symbols"]
     out += ["    " + s for s, _, _ in lib_syms.values()]
     out.append("  )")

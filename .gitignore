@@ -7,3 +7,13 @@ hardware/kicad/*.ses
 hardware/kicad/freerouting.log
 hardware/kicad/*.rpt
 hardware/fab/gerbers/
+case/board/
+hardware/kicad/drc_cleanup.json
+*.lck
+__pycache__/
+*.pyc
+# game ROMs and saves never go in the repo
+*.gb
+*.gbc
+*.sav
+*.uf2

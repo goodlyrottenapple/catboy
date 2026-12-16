@@ -35,9 +35,9 @@
 	(fp_line (start -3.50 -1.21) (end 3.50 -1.21) (layer F.CrtYd) (width 0.05))
 	(fp_line (start 3.50 -1.21) (end 3.50 1.79) (layer F.CrtYd) (width 0.05))
 	(fp_line (start 3.50 1.79) (end -3.50 1.79) (layer F.CrtYd) (width 0.05))
-	(model "easy/lcsc.3dshapes/FFC-SMD_P0.50-WS-10P.wrl"
-		(offset (xyz 0.000 0.000 0.000))
+	(model "${KIPRJMOD}/../lib/lcsc.3dshapes/FFC-SMD_P0.50-WS-10P.step"
+		(offset (xyz 2.25 -0.658 0))
 		(scale (xyz 1 1 1))
-		(rotate (xyz 0 0 0))
+		(rotate (xyz 0 0 180))
 	)
 )

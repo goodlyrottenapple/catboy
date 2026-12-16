@@ -1,0 +1,13 @@
+(footprint "WIRE_THT_2"
+	(version 20240108)
+	(generator "handheld")
+	(layer "F.Cu")
+	(descr "Two plated through-holes for wire leads (battery / speaker), 3 mm apart: push the stripped lead through and solder. Pad 1 (square) = +.")
+	(attr through_hole)
+	(fp_text reference "REF**" (at 0 -2.5) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+	(fp_text value "WIRE" (at 0 2.5) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
+	(fp_rect (start -2.6 -1.6) (end 2.6 1.6) (layer "F.CrtYd") (stroke (width 0.05) (type solid)) (fill none))
+	(fp_rect (start -2.6 -1.6) (end 2.6 1.6) (layer "B.CrtYd") (stroke (width 0.05) (type solid)) (fill none))
+	(pad "1" thru_hole rect (at 1.5 0) (size 2.0 2.0) (drill 1.0) (layers "*.Cu" "*.Mask"))
+	(pad "2" thru_hole circle (at -1.5 0) (size 2.0 2.0) (drill 1.0) (layers "*.Cu" "*.Mask"))
+)

@@ -24,10 +24,8 @@ L0402 = (f"{KI}/Inductor_SMD.pretty", "L_0402_1005Metric")
 L0805 = (f"{KI}/Inductor_SMD.pretty", "L_0805_2012Metric")
 TP = (f"{KI}/TestPoint.pretty", "TestPoint_Pad_D1.5mm")
 
-LCSC_R = {"10k": "C25804", "5.1k": "C23186", "100k": "C25803", "2k": "C22975", "2.4k": "C22940", "4.7k": "C23162",
-          "22R": "C23345"}
-LCSC_C = {"100nF": "C14663", "1uF": "C15849", "4.7uF": "C19666", "10uF": "C19702", "22uF": "C45783",
-          "22pF": "C1555", "1.5pF": "C1552"}           # 0402 C0G: 22pF basic, 1.5pF preferred
+LCSC_R = {"10k": "C25804", "5.1k": "C23186", "100k": "C25803", "2.4k": "C22940", "1M": "C22935"}
+LCSC_C = {"100nF": "C14663", "1uF": "C15849", "4.7uF": "C19666", "10uF": "C19702"}
 
 PARTS = []
 
@@ -65,106 +63,153 @@ part("U1", "SRV05-4", (LC, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"), "C85364", "B", 
 # ---------------------------------------------------------------- charger + power path
 C("C1", "4.7uF", 29.6, 2.6, "VBUS", rot=90)
 part("U2", "TP4054", (LC, "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL"), "C32574", "B", 26.0, 5.0, rot=90,
-     pads={"1": "", "2": "GND", "3": "VBAT", "4": "VBUS", "5": "PROG"},
-     desc="Li-ion charger, ~420 mA (R3 = 2.4k; JLC preferred part)")
+     pads={"1": "CHG_STAT", "2": "GND", "3": "VBAT", "4": "VBUS", "5": "PROG"},
+     desc="Li-ion charger, ~420 mA (R3 = 2.4k; JLC preferred part); CHRG -> GPIO27")
 R("R3", "2.4k", 22.6, 2.6, "PROG", "GND", rot=90)
 C("C2", "4.7uF", 22.6, 6.6, "VBAT", rot=90)
-part("D2", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 55.0, 29.0,
+# power path: top-left, beside the charger (keeps the RP2354's left side free for its escapes)
+part("D2", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 12.6, 2.9,
      pads={"2": "VBUS", "1": "VSYS"}, desc="power path: USB -> system")
-part("Q1", "AO3401A", (f"{KI}/Package_TO_SOT_SMD.pretty", "SOT-23"), "C15127", "B", 55.0, 33.0, rot=90,
-     pads={"1": "VBUS", "2": "VSYS", "3": "VBAT"}, desc="power path: battery -> system (off on USB)")
-R("R5", "100k", 51.8, 31.0, "VBUS", "GND", rot=90)
+part("Q1", "AO3401A", (f"{KI}/Package_TO_SOT_SMD.pretty", "SOT-23"), "C15127", "B", 17.8, 3.4, rot=90,
+     pads={"1": "PP_G", "2": "VSYS", "3": "PP_MID"}, desc="power path: battery -> system (off on USB or switched off)")
+# Q3: Q1's twin, drain to drain (common-drain back-to-back), so the two body
+# diodes face each other and nothing flows either way while the gate is high.
+# A single FET can't switch the battery off: its body diode (drain -> source)
+# would still feed VSYS from the battery.  Q3's source is the battery, Q1's is
+# VSYS; both gates on PP_G (R26 to VBAT = off, the switch via R5 = on, USB via
+# D7 = off).  It sits in the battery trunk in the empty strip left of the pack.
+part("Q3", "AO3401A", (f"{KI}/Package_TO_SOT_SMD.pretty", "SOT-23"), "C15127", "B", 11.6, 27.0, rot=90,
+     pads={"1": "PP_G", "2": "VBAT", "3": "PP_MID"}, desc="power switch: battery side (back-to-back with Q1)")
+# Q1's gate: pulled up to the battery (off) by R26, pulled down (on) by R5 only
+# while the power switch connects it to ground; USB lifts it through D7 (a
+# low-leakage silicon diode: a Schottky's reverse leakage across 1M would turn
+# Q1 back on).  The switch carries microamps; charging works with it off.
+part("D7", "1N4148W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C81598", "B", 12.6, 7.0,
+     pads={"1": "PP_G", "2": "VBUS"}, rot=270, desc="USB holds the power-path FET off")   # VBUS end down, onto the spine
+sw = L["PWR_SW"]
+# (high impedance, so they sit well away from the switch, under the speaker driver)
+R("R26", "1M", 7.6, 22.5, "PP_G", "VBAT", rot=270)     # VBAT end down, towards Q3's source
+R("R5", "100k", 4.6, 22.5, "PP_G", "PWR_SW", rot=90)
+part("SW10", "OS102011MA1QN1", (f"{KI}/Button_Switch_THT.pretty", "SW_Slide_SPDT_Angled_CK_OS102011MA1Q"), "", "B",
+     sw[0], sw[1], rot=L["PWR_SW_ROT"], hand=True, pads={"1": "GND", "2": "PWR_SW", "3": ""},
+     desc="power switch (hand-solder): C&K OS102011MA1QN1, right-angle slide")
 
-# ---------------------------------------------------------------- 3.3 V
-part("U3", "AP2112K-3.3", (LC, "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL"), "C51118", "B", 75.8, 11.5, rot=90,
-     pads={"1": "VSYS", "2": "GND", "3": "VSYS", "4": "", "5": "3V3"}, desc="3.3 V LDO, 600 mA")
-C("C3", "10uF", 78.8, 11.5, "VSYS", rot=90)
-C("C4", "10uF", 75.8, 15.2, "3V3")
+# ---------------------------------------------------------------- 3.3 V: two basic XC6206 (200 mA)
+# U3: RP2354 + display logic + charge pump.  U4: the Wi-Fi module on its own
+# (ESP8266 TX peaks ~170 mA), with plenty of bulk; a Wi-Fi brown-out can't
+# reset the MCU.
+part("U3", "XC6206P332MR", (LC, "SOT-23-3_L2.9-W1.6-P1.90-LS2.8-BR"), "C5446", "B", 52.0, 33.0, rot=180,
+     pads={"1": "GND", "2": "3V3", "3": "VSYS"}, desc="3.3 V LDO (MCU, display logic)")
+C("C3", "1uF", 49.9, 35.6, "VSYS", rot=90)
+C("C4", "10uF", 54.6, 35.6, "3V3", rot=90)
+part("U4", "XC6206P332MR", (LC, "SOT-23-3_L2.9-W1.6-P1.90-LS2.8-BR"), "C5446", "B", 80.6, 20.0, rot=90,
+     pads={"1": "GND", "2": "3V3_WIFI", "3": "VSYS"}, desc="3.3 V LDO (Wi-Fi module only)")
+C("C5", "1uF", 80.6, 16.4, "VSYS", rot=90)
+part("C6", "22uF", C0805, "C45783", "B", 83.6, 20.0, rot=90, pads={"1": "3V3_WIFI", "2": "GND"})
+part("C7", "100uF", (f"{KI}/Capacitor_SMD.pretty", "C_1206_3216Metric"), "C15008", "B", 80.8, 24.6,
+     pads={"1": "3V3_WIFI", "2": "GND"}, desc="Wi-Fi supply bulk (TX bursts)")
 
-# ---------------------------------------------------------------- ESP32-S3 (bare chip)
-# ESP32-S3FH4R2: 4 MB flash + 2 MB quad PSRAM in package (GPIO26-32 are taken
-# by them; VDD_SPI = 3.3 V from VDD3P3_RTC by default).  Support circuitry per
-# Espressif's ESP32-S3 schematic checklist.
-# GPIOs chosen to suit the geometry: display lines on the right column (it faces
-# the FPC connector), buttons on the bottom row and lower-left column (they face
-# the button area), VBUS sense on the left.  Debug is over the S3's USB-JTAG.
-ESP = {"1": "RF_LNA", "2": "3V3_RF", "3": "3V3_RF", "4": "EN", "5": "BOOT", "6": "VBAT_SENSE",
-       "7": "BTN_A", "9": "BTN_B", "10": "BTN_MENU", "13": "BTN_UP", "14": "BTN_LEFT",  # GPIO2,4,5,8,9
-       "11": "BTN_RIGHT", "23": "BTN_DOWN",                                # GPIO6, GPIO17
-       "19": "VBUS_SENSE",                                                 # GPIO14
-       "43": "LCD_SCS", "44": "LCD_SI", "45": "LCD_SCLK",                  # GPIO38..40
-       "49": "LCD_DISP", "50": "LCD_EXTCOMIN",                             # GPIO43, GPIO44 (U0TXD/RXD pins)
-       "20": "3V3",
-       "25": "USB_DN_MCU", "26": "USB_DP_MCU", "29": "VDD_SPI", "46": "3V3",
-       "53": "XTAL_N", "54": "XTAL_P", "55": "3V3", "56": "3V3", "57": "GND"}
-EX, EY = L["ESP_C"]
-# On the back with pins 1-14 facing down, pin 1 (RF) is at the bottom-RIGHT
-# corner, pins 15-28 (display, buttons, USB) face left towards the USB-C,
-# 43-56 (crystal, VDDA, CPU supply, UART) face right, 29-42 (in-package
-# flash/PSRAM, VDD_SPI) face up.  Pin positions with the chip at (58, 12.5):
-#   bottom row y 15.9: pin 1 x 60.6 ... pin 14 x 55.4
-#   left col  x 54.6:  pin 15 y 15.1 ... pin 28 y 9.9
-#   right col x 61.4:  pin 43 y 9.9 ... pin 56 y 15.1
-#   top row   y 9.1:   pin 29 x 55.4 ...
-part("U6", "ESP32-S3FH4R2", (LC, "QFN-56_L7.0-W7.0-P0.40-BL-EP5.7"), "C3013940", "B", EX, EY,
-     orient="qfn_pins1_14_bottom", pads=ESP,
-     desc="ESP32-S3 bare chip (4 MB flash, 2 MB PSRAM in package)")
-# RF supply (pins 2/3, bottom right): HF cap right under the pins, bulk + ferrite beyond
-# a vertical 3V3_RF rail runs straight down from pins 2/3 at x = 60.2; the caps
-# lie to its right with their supply pad on the rail, the ferrite closes the rail
-C("C16", "100nF", 60.68, 18.0, "3V3_RF", rot=180, fp0402=True)
-C("C15", "1uF", 60.975, 19.7, "3V3_RF", rot=180)
-C("C14", "10uF", 60.975, 21.5, "3V3_RF", rot=180)
-part("FB1", "GZ2012D101TF", L0805, "C1015", "B", 60.2, 24.3, rot=90, pads={"1": "3V3", "2": "3V3_RF"},
-     desc="VDD3P3 RF supply filter (800 mA)")
-# RF: pin 1 -> C11 (shunt) -> L2 (series) -> C12 (shunt) -> U.FL, one short line at
-# y = 17.0 (pre-routed in gen_pcb); shunt caps stand with their RF pad on the line
-C("C25", "1.5pF", 62.6, 17.48, "RF_LNA", rot=270)
-part("L2", "2.4nH", L0402, "C97997", "B", 64.3, 17.0, rot=180, pads={"1": "RF_LNA", "2": "RF_ANT"},
-     desc="RF matching (Espressif range 2.0-3.0 nH)")
-C("C26", "1.5pF", 66.0, 17.48, "RF_ANT", rot=270)
-part("J4", "U.FL", (LC, "IPEX-SMD_BWIPX-1-001E"), "C496552", "B", 68.3, 17.0, orient="ufl_signal_left",
-     pads={"1": "RF_ANT", "2": "GND", "3": "GND"}, desc="2.4 GHz antenna (U.FL / IPEX MHF1)")
-# right side: VDDA, crystal, CPU supply
-C("C17", "100nF", 62.9, 15.9, "3V3", rot=180, fp0402=True)              # VDDA (55/56), pre-routed in gen_pcb
-part("L3", "24nH", L0402, "C74301", "B", 63.9, 14.6, rot=180, pads={"1": "XTAL_P", "2": "XTAL_P_X"},
-     desc="XTAL_P series inductor (Espressif initial value)")
-part("Y1", "40MHz", (LC, "OSC-SMD_4P-L3.2-W2.5-BL_SIT8008BI"), "C9010", "B", 67.4, 12.5, rot=90,
-     pads={"1": "XTAL_P_X", "3": "XTAL_N", "2": "GND", "4": "GND"}, desc="40 MHz crystal, CL 15 pF")
-C("C23", "22pF", 65.6, 15.3, "XTAL_P_X", rot=90)
-C("C24", "22pF", 67.4, 9.6, "XTAL_N")
-C("C20", "100nF", 64.2, 11.5, "3V3", rot=180, fp0402=True)            # VDD3P3_CPU (46), pre-routed in gen_pcb
-# top: VDD_SPI (pin 29)
-C("C21", "1uF", 55.0, 7.1, "VDD_SPI", rot=90)
-C("C22", "100nF", 56.7, 7.1, "VDD_SPI", rot=90)
-# left: USB series resistors, RTC supply, reset / boot
-R("R15", "22R", 52.2, 9.1, "USB_DP", "USB_DP_MCU")           # pin 26 leaves up-left
-R("R16", "22R", 52.2, 10.7, "USB_DN", "USB_DN_MCU")          # pin 25 leaves left
-C("C19", "100nF", 51.8, 13.9, "3V3")                          # VDD3P3_RTC (20)
-R("R9", "10k", 67.8, 21.2, "EN", "3V3")
-C("C10", "1uF", 67.8, 22.8, "EN")
-R("R10", "10k", 67.8, 24.4, "BOOT", "3V3")
-# 3V3 bulk near the regulator
-C("C11", "22uF", 71.6, 9.6, "3V3", rot=90)
-C("C12", "100nF", 71.6, 12.8, "3V3", rot=90)
+# ---------------------------------------------------------------- RP2354A + Raspberry Pi's reference block
+# The chip, its core-regulator parts, decoupling, USB resistors and crystal are
+# placed (mirrored onto the back) exactly as on Raspberry Pi's "Minimal" RP2350
+# board, together with that board's copper around them: see lib/rp2350_ref.json
+# and gen_pcb.place_ref_block().  RP2354A = RP2350A + 2 MB flash in package
+# (QSPI pins 55-59 unused).
+RPI = str(pathlib.Path(__file__).parent / "lib" / "rpi.pretty")
+REF = json.loads((pathlib.Path(__file__).parent / "lib" / "rp2350_ref.json").read_text())
+RX, RY = L["RP_C"]
+RP = {"1": "3V3", "11": "3V3", "20": "3V3", "30": "3V3", "38": "3V3", "45": "3V3", "44": "3V3",
+      "49": "3V3", "53": "3V3", "54": "3V3", "6": "1V1", "23": "1V1", "39": "1V1", "50": "1V1",
+      "46": "VREG_AVDD", "47": "GND", "48": "VREG_LX", "51": "USB_DN_MCU", "52": "USB_DP_MCU",
+      "21": "XIN", "22": "XOUT", "24": "SWCLK", "25": "SWDIO", "26": "RUN", "60": "QSPI_SS", "61": "GND",
+      # display (SPI0 + PWM) on the side facing the FPC connector, in the FPC's
+      # pin order so the bus routes as a nested staircase (pre-routed in gen_pcb)
+      "4": "LCD_SCLK", "5": "LCD_SI", "7": "LCD_SCS", "9": "LCD_EXTCOMIN", "10": "LCD_DISP",  # GPIO2,3,4,6,7
+      # buttons on the bottom row (GPIO12-14, 16-19)
+      "16": "BTN_A", "17": "BTN_B", "18": "BTN_MENU",
+      "15": "BTN_SELECT",                           # GPIO11 (GPIO15 has no escape room)
+      "27": "BTN_UP", "28": "BTN_DOWN", "29": "BTN_LEFT", "31": "BTN_RIGHT",
+      # Wi-Fi: UART1 TX/RX (GPIO24/25), IO0 (GPIO22) -- pre-routed up the left
+      # side to the module; EN (GPIO8) -- pre-routed up the right side
+      "36": "UART_RP_TX", "37": "UART_RP_RX", "34": "WIFI_IO0", "12": "WIFI_EN",
+      # ADC / status
+      "43": "VBAT_SENSE", "41": "CHG_STAT",         # GPIO29 (ADC3), GPIO27
+      "32": "SPK_PWM"}                              # GPIO20 (PWM2A): speaker
+      # (no VBUS-sense divider: firmware sees USB from the USB stack / CHG_STAT)
+# reference ref -> (our ref, value, lcsc, description)
+REF_PARTS = {
+    "U1": ("U6", "RP2354A", "C41378174", "MCU: 2x Cortex-M33 150 MHz, 520 KB RAM, 2 MB flash in package"),
+    "L1": ("L1", "3.3uH", "C42411119", "RP2354 core regulator inductor (Abracon AOTA, polarity dot!)"),
+    "C6": ("C30", "4.7uF", "C23733", "VREG_VIN"), "C7": ("C31", "4.7uF", "C23733", "1V1 out"),
+    "C9": ("C32", "4.7uF", "C23733", "VREG_AVDD"), "R3": ("R20", "33R", "C25105", "VREG_AVDD filter"),
+    "C8": ("C33", "100nF", "C1525", ""), "C10": ("C34", "100nF", "C1525", ""), "C11": ("C35", "100nF", "C1525", ""),
+    "C12": ("C36", "100nF", "C1525", ""), "C13": ("C37", "100nF", "C1525", ""), "C14": ("C38", "100nF", "C1525", ""),
+    "C15": ("C39", "100nF", "C1525", ""), "C16": ("C40", "100nF", "C1525", ""), "C17": ("C41", "100nF", "C1525", ""),
+    "C18": ("C42", "100nF", "C1525", ""),
+    "R7": ("R15", "22R", "C25092", "USB D+ series"), "R8": ("R16", "22R", "C25092", "USB D- series"),
+    "R2": ("R21", "1k", "C11702", "crystal drive"),
+    "C3": ("C23", "22pF", "C1555", "XIN load"), "C4": ("C24", "22pF", "C1555", "XOUT load"),
+    "X1": ("Y1", "12MHz", "C9002", "12 MHz crystal (X322512MSB4SI, basic)"),
+}
+for their, (ref, value, lcsc, desc) in REF_PARTS.items():
+    rp_ = REF["parts"][their]
+    pads = RP if their == "U1" else {k: v for k, v in rp_["pads"].items() if v}
+    part(ref, value, (RPI, rp_["fp"]), lcsc, "B", RX - rp_["pos"][0], RY + rp_["pos"][1], pads,
+         orient="ref:" + their, desc=desc)
 
-# ---------------------------------------------------------------- side buttons (BOOT / RESET)
-for ref, net, y in (("SW8", "BOOT", L["SIDE_BTN_Y"][0]), ("SW9", "EN", L["SIDE_BTN_Y"][1])):
-    part(ref, "SKRTLAE010", (LC, "KEY-SMD_SKRTLAE010"), "C110293", "B", L["SIDE_BTN_PLUNGER_X"], y,
-         orient="side_button_right", pads={"1": "GND", "3": "GND", "2": net},
-         desc=("BOOT" if net == "BOOT" else "RESET") + " (side-push, right edge)")
+# RESET: basic top-push tact under a pinhole in the cover (diagonal pads 1/4)
+part("SW8", "TS-1187A-B-A-B", (LC, "SW-SMD_4P-L5.1-W5.1-P3.70-LS6.5-TL_H1.5"), "C318884", "B",
+     L["RUN_BTN"][0], L["RUN_BTN"][1], pads={"1": "RUN", "4": "GND"}, desc="RESET (RUN), paperclip pinhole")
+R("R8", "10k", 61.0, 57.0, "RUN", "3V3", rot=90)
+# BOOTSEL = front B button: QSPI_SS -> 1k -> Schottky -> BTN_B.  Holding B at
+# reset pulls QSPI_SS low (USB boot).  The diode stops flash traffic showing up
+# as B presses; the chip drives QSPI_SS harder than the 1k, so pressing B while
+# running is harmless.  B gets an external pull-up (GPIOs reset pulled DOWN).
+part("R22", "1k", (f"{KI}/Resistor_SMD.pretty", "R_0402_1005Metric"), "C11702", "B", 67.3, 30.4,
+     pads={"1": "QSPI_SS", "2": "BOOTSEL_K"})
+part("D4", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 70.6, 30.4,
+     pads={"2": "BOOTSEL_K", "1": "BTN_B"}, desc="BOOTSEL via the B button")
+R("R23", "10k", 70.5, 49.0, "BTN_B", "3V3", rot=90)
+# SWD debug pads (not assembled)
+for i, (net, (x, y)) in enumerate((("SWCLK", (58.2, 52.0)), ("SWDIO", (55.4, 52.0)), ("GND", (56.8, 55.4)))):
+    part(f"TP{i + 1}", net, TP, "", "B", x, y, pads={"1": net}, hand=True, desc=f"SWD pad {net}")
 
-# ---------------------------------------------------------------- display: 5 V boost + connector
-part("U5", "ME2108A50", (LC, "SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR"), "C14839", "B", 72.0, 32.0,
-     pads={"1": "GND", "2": "LX", "3": "5V"}, desc="5 V boost for the LCD (uA load)")
-part("L1", "22uH", (LC, "IND-SMD_L3.0-W3.0_FNR30XXS"), "C167761", "B", 66.6, 32.0,
-     pads={"1": "3V3", "2": "LX"})
-part("D3", "SS14", (LC, "SMA_L4.2-W2.6-LS5.0-RD_1"), "C2480", "B", 72.0, 36.4,
-     pads={"2": "LX", "1": "5V"})
-C("C7", "10uF", 66.6, 35.8, "3V3")
-C("C6", "10uF", 72.0, 39.8, "5V")
-C("C8", "1uF", 76.6, 38.0, "5V", rot=90)
-C("C9", "100nF", 78.6, 38.0, "5V", rot=90)
+# ---------------------------------------------------------------- Wi-Fi: ESP-12F (castellated, hand-solderable)
+# Ships with AT firmware; UART at the RP2354's UART1.  EN is driven by the
+# RP2354 (pulled low: module off until firmware enables it); IO0 is driven too,
+# so the RP2354 can reflash the module (esp-serial-flasher).
+WX, WY = L["WIFI_X0"] + L["WIFI_W"] / 2, L["WIFI_Y0"] + 16.26     # footprint origin
+part("U7", "ESP-12F", (LC, "WIRELM-SMD_ESP-12F"), "C19949064", "B", WX, WY,
+     pads={"1": "WIFI_RST", "3": "WIFI_EN", "8": "3V3_WIFI", "15": "GND", "16": "WIFI_IO15",
+           "17": "WIFI_IO2", "18": "WIFI_IO0", "21": "UART_RP_TX", "22": "UART_RP_RX"},
+     desc="Wi-Fi coprocessor (ESP8266, AT firmware); may be left off and hand-soldered")
+R("R9", "10k", 79.4, 11.0, "WIFI_RST", "3V3_WIFI", rot=90)
+R("R10", "10k", 81.6, 11.0, "WIFI_EN", "GND", rot=90)
+R("R13", "10k", 50.9, 14.5, "WIFI_IO0", "3V3", rot=90)
+R("R14", "10k", 50.9, 20.0, "WIFI_IO2", "3V3", rot=90)
+R("R17", "10k", 50.9, 23.0, "WIFI_IO15", "GND", rot=90)
+
+# ---------------------------------------------------------------- display 5 V: charge pump + LDO (no inductor)
+# ICL7660 positive doubler (datasheet fig. 18, LV to GND below 3.5 V):
+# 3.3 V -> ~6 V, then HT7550 -> 5.0 V for VDD/VDDA/EXTMODE (uA-level load).
+part("U5", "ICL7660AIBAZA", (LC, "SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL"), "C7881", "B", 77.0, 44.6,
+     pads={"8": "3V3", "3": "GND", "6": "GND", "2": "PUMP"}, desc="charge pump (JLC preferred)")
+part("D3", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 82.2, 42.2,
+     pads={"2": "3V3", "1": "PUMP_H"}, rot=90)
+part("D5", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 84.4, 42.2,
+     pads={"2": "PUMP_H", "1": "6V"}, rot=90)
+part("C8", "10uF", C0603, "C19702", "B", 82.6, 47.0, pads={"1": "PUMP_H", "2": "PUMP"}, rot=90)
+C("C9", "10uF", 84.6, 47.0, "6V", rot=90)
+C("C10", "1uF", 78.6, 38.6, "3V3", rot=90)
+part("U8", "HT7550-1", (LC, "SOT-89-3_L4.5-W2.5-P1.50-LS4.2-BR"), "C16106", "B", 78.0, 51.6, rot=90,
+     pads={"1": "GND", "2": "6V", "3": "5V"}, desc="5 V LDO for the LCD (JLC preferred, 2.5 uA Iq)")
+C("C11", "10uF", 82.6, 51.6, "5V", rot=90)
+C("C12", "100nF", 84.6, 51.6, "5V", rot=90)
+# Sharp's recommended parts at the panel (LD-29205C fig. 10-1): 1 uF on VDD/VDDA
+# (joined at J2) and >= 560 pF on DISP (1 nF basic; DISP only switches at
+# power-up/down, and at 12 mA drive its edge stays about at the 50 ns limit)
+part("C14", "1uF", C0402, "C52923", "B", 77.1, 32.6, rot=90, pads={"1": "GND", "2": "5V"})
+part("C15", "1nF", C0603, "C1588", "B", 77.15, 35.4, rot=90, pads={"1": "GND", "2": "LCD_DISP"})
 # FH34SRJ: pads 1..10 are assigned in gen_pcb.py by physical position, so the
 # ribbon's pin 1 lands on the right pad after its U-turn through the slot.
 LCD_PINS = ["LCD_SCLK", "LCD_SI", "LCD_SCS", "LCD_EXTCOMIN", "LCD_DISP",
@@ -173,24 +218,45 @@ part("J2", "FH34SRJ-10S-0.5SH", (LC, "FFC-SMD_10P-P0.50_FH34SRJ-10S-0.5SH"), "C3
      L["FPC_CONN_MOUTH_X"], L["FPC_CONN_Y"], orient="fpc_mouth_right",
      pads={"11": "GND", "12": "GND"}, desc="LS032B7DD02 FPC, mouth towards the slot")
 
-# ---------------------------------------------------------------- battery + fuel gauge
-part("J3", "BATT", (LC, "CONN-SMD_P2.00_S2B-PH-SM4-TB-LF-SN"), "C295747", "B",
-     L["BATT_CONN"][0], L["BATT_CONN"][1], orient="jst_open_left",
-     pads={"1": "VBAT", "2": "GND"}, desc="JST-PH battery: pin 1 = +  (CHECK YOUR PACK'S POLARITY)")
-# battery voltage: 1/2 divider into GPIO1 (ADC1_CH0), ~21 uA standing drain
-R("R6", "100k", 60.0, 39.0, "VBAT", "VBAT_SENSE", rot=90)
-R("R7", "100k", 61.8, 39.0, "VBAT_SENSE", "GND", rot=90)
-C("C5", "100nF", 63.6, 39.0, "VBAT_SENSE", rot=90)
-R("R11", "100k", 65.4, 41.0, "VBUS", "VBUS_SENSE", rot=90)
-R("R12", "100k", 65.4, 44.6, "VBUS_SENSE", "GND", rot=90)
+# ---------------------------------------------------------------- battery + sensing
+part("J3", "BATT", (str(pathlib.Path(__file__).parent / "lib" / "handheld.pretty"), "WIRE_THT_2"), "", "B",
+     L["BATT_CONN"][0], L["BATT_CONN"][1], hand=True,
+     pads={"1": "VBAT", "2": "GND"}, desc="battery wire leads, through-hole (hand-solder): pad 1 = + red, pad 2 = - black")
+# battery voltage: 1/2 divider into GPIO29 (ADC3), ~21 uA standing drain; VBUS
+# present: 1/2 divider into GPIO28.  Both in the strip left of the Wi-Fi module.
+R("R6", "100k", 53.4, 14.5, "VBAT", "VBAT_SENSE", rot=90)
+R("R7", "100k", 53.4, 20.0, "VBAT_SENSE", "GND", rot=90)
+C("C13", "100nF", 53.4, 23.0, "VBAT_SENSE", rot=90)
 
 # ---------------------------------------------------------------- front: buttons (hand-soldered)
 BTN_NETS = {"SW_UP": "BTN_UP", "SW_DOWN": "BTN_DOWN", "SW_LEFT": "BTN_LEFT", "SW_RIGHT": "BTN_RIGHT",
-            "SW_A": "BTN_A", "SW_B": "BTN_B", "SW_MENU": "BTN_MENU"}
-for i, (k, (x, y)) in enumerate(L["SWITCHES"].items()):
+            "SW_A": "BTN_A", "SW_B": "BTN_B", "SW_MENU": "BTN_MENU", "SW_SELECT": "BTN_SELECT"}
+# SW1-SW7 in SWITCHES order; SW8 is the RESET switch on the back, so SELECT is SW9
+SW_REFS = {k: (f"SW{i + 1}" if i < 7 else f"SW{i + 2}") for i, k in enumerate(L["SWITCHES"])}
+for k, (x, y) in L["SWITCHES"].items():
     # diagonal pads 1 and 4 are always across the switch, whichever pairs are linked
-    part(f"SW{i + 1}", "B3FS-1000P", (LC, "KEY-SMD_4P-L6.0-W6.3-P4.50-LS8.0"), "C271750", "F", x, y,
+    part(SW_REFS[k], "B3FS-1000P", (LC, "KEY-SMD_4P-L6.0-W6.3-P4.50-LS8.0"), "C271750", "F", x, y,
          pads={"1": BTN_NETS[k], "4": "GND"}, hand=True, desc=k[3:] + " button (hand-solder)")
 
+# ---------------------------------------------------------------- speaker
+# Low-side N-MOSFET on GPIO20's PWM (the pin's reset pull-down keeps it off),
+# 8 ohm speaker from VSYS through 2 x 10 ohm 1206 (<= ~150 mA, <= 0.23 W each
+# even held on), Schottky flyback across the speaker.  The driver sits in the
+# empty strip left of the battery, next to VSYS; the speaker's wire pads (J4)
+# by the battery's bottom-left corner, next to the battery's (J3).
+part("R24", "10R", (f"{KI}/Resistor_SMD.pretty", "R_1206_3216Metric"), "C17903", "B", 7.0, 11.4,
+     pads={"1": "VSYS", "2": "SPK_R"})
+part("R25", "10R", (f"{KI}/Resistor_SMD.pretty", "R_1206_3216Metric"), "C17903", "B", 7.0, 14.0,
+     pads={"1": "SPK_R", "2": "SPK_P"})
+sx, sy = L["SPK_PADS"]
+part("Q2", "AO3400A", (f"{KI}/Package_TO_SOT_SMD.pretty", "SOT-23"), "C20917", "B", 5.5, 17.6, rot=90,
+     pads={"1": "SPK_PWM", "2": "GND", "3": "SPK_N"}, desc="speaker driver")
+R("R27", "100k", 4.6, 27.5, "SPK_PWM", "GND", rot=90)   # gate pull-down: Q2 stays off while the RP2354 boots
+part("D6", "B5819W", (LC, "SOD-123_L2.7-W1.6-LS3.7-RD-1"), "C8598", "B", 9.5, 17.6,
+     pads={"1": "SPK_P", "2": "SPK_N"}, rot=90, desc="speaker flyback")
+part("J4", "SPK", (str(pathlib.Path(__file__).parent / "lib" / "handheld.pretty"), "WIRE_THT_2"), "", "B",
+     sx, sy, rot=L["SPK_PADS_ROT"], hand=True, pads={"1": "SPK_P", "2": "SPK_N"},
+     desc="speaker wire leads, through-hole (hand-solder): PUI AS02008MR-LW152-R, 8 ohm")
+
 # ---------------------------------------------------------------- nets that need fat tracks
-POWER_NETS = {"VBUS", "VBAT", "VSYS", "3V3", "GND"}
+POWER_NETS = {"VBUS", "VBAT", "PP_MID", "VSYS", "3V3", "3V3_WIFI", "GND"}

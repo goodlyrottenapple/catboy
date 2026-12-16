@@ -29,7 +29,7 @@
 	(fp_line (start 2.06 -1.30) (end 2.06 1.30) (layer F.CrtYd) (width 0.05))
 	(fp_line (start 2.06 1.30) (end -0.54 1.30) (layer F.CrtYd) (width 0.05))
 	(fp_line (start -0.54 1.30) (end -0.54 -1.30) (layer F.CrtYd) (width 0.05))
-	(model "easy/lcsc.3dshapes/IPEX-SMD_BWIPX-1-001E.wrl"
+	(model "${KIPRJMOD}/../lib/lcsc.3dshapes/IPEX-SMD_BWIPX-1-001E.step"
 		(offset (xyz 0.000 0.000 0.000))
 		(scale (xyz 1 1 1))
 		(rotate (xyz 0 0 180))

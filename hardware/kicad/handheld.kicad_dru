@@ -5,14 +5,3 @@
 (rule "USB-C fine pitch"
   (condition "A.Parent == 'J1' && B.Parent == 'J1'")
   (constraint clearance (min 0.09mm)))
-
-# Same for the inherent pad spacing inside the side-push switches.
-(rule "side switch pads"
-  (condition "(A.Parent == 'SW8' && B.Parent == 'SW8') || (A.Parent == 'SW9' && B.Parent == 'SW9')")
-  (constraint clearance (min 0.07mm)))
-
-# JLC's SKRTLAE010 land pattern puts the plastic-peg holes 0.075 mm from the
-# signal pads; accept it for these two parts only.
-(rule "side switch peg holes"
-  (condition "A.Parent == B.Parent && (A.Parent == 'SW8' || A.Parent == 'SW9')")
-  (constraint hole_clearance (min 0.05mm)))

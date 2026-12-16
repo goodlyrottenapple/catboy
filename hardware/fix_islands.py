@@ -42,6 +42,19 @@ def components(board, gnd):
         hits = [k for k, o in isl.items() if o.PointInside(p)]
         for a in hits[1:]:
             parent[f(a)] = f(hits[0])
+    # same-layer bridges: a ground track joins the islands its ends sit in, a
+    # ground pad joins every island (on its layers) it touches
+    def join(hits):
+        for a in hits[1:]:
+            parent[f(a)] = f(hits[0])
+    for t in board.TracksInNet(gnd):
+        if t.Type() != pcbnew.PCB_VIA_T:
+            join([k for k, o in isl.items() if k[0] == t.GetLayer()
+                  and (o.PointInside(t.GetStart()) or o.PointInside(t.GetEnd()))])
+    for fp in board.GetFootprints():
+        for q in fp.Pads():
+            if q.GetNetCode() == gnd:
+                join([k for k, o in isl.items() if q.IsOnLayer(k[0]) and o.PointInside(q.GetPosition())])
     comp = defaultdict(list)
     for k in isl:
         comp[f(k)].append(k)

@@ -25,7 +25,7 @@
 	(fp_line (start 3.00 -3.15) (end 3.00 3.15) (layer F.CrtYd) (width 0.05))
 	(fp_line (start 3.00 3.15) (end -3.00 3.15) (layer F.CrtYd) (width 0.05))
 	(fp_line (start -3.00 3.15) (end -3.00 -3.15) (layer F.CrtYd) (width 0.05))
-	(model "easy/lcsc.3dshapes/KEY-SMD_4P-L6.0-W6.3-H3.1-LS8.0-P4.5.wrl"
+	(model "${KIPRJMOD}/../lib/lcsc.3dshapes/KEY-SMD_4P-L6.0-W6.3-H3.1-LS8.0-P4.5.step"
 		(offset (xyz 0.000 0.000 0.000))
 		(scale (xyz 1 1 1))
 		(rotate (xyz 0 0 0))

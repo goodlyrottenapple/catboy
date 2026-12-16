@@ -1,9 +1,11 @@
 """
 Post-route cleanup: delete vias that KiCad's DRC reports as dangling (a ground
-stitching via boxed in by tracks, or a pre-placed escape via the router didn't
-use -- either way it connects only one layer), then refill and re-check.
-Plain Python; edits the .kicad_pcb text and calls kicad-cli.
+stitching via boxed in by tracks, or a pre-placed via the router didn't use),
+then refill.  Edits the .kicad_pcb text by item UUID; DRC via kicad-cli.
+
+  python3 cleanup.py
 """
+import json
 import pathlib
 import re
 import subprocess
@@ -14,27 +16,28 @@ CLI = "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
 
 
 def drc():
-    subprocess.run([CLI, "pcb", "drc", "--refill-zones", "--save-board", "-o", str(K / "drc.rpt"), str(PCB)],
-                   check=True, capture_output=True)
-    return (K / "drc.rpt").read_text()
+    out = K / "drc_cleanup.json"
+    subprocess.run([CLI, "pcb", "drc", "--refill-zones", "--save-board", "--format", "json", "-o", str(out),
+                    str(PCB)], check=True, capture_output=True)
+    return json.loads(out.read_text())["violations"]
 
 
-for _ in range(3):
-    rpt = drc()
-    spots = set()
-    for blk in re.split(r"\n(?=\[)", rpt):
-        if blk.startswith("[via_dangling]"):
-            for x, y in re.findall(r"@\(([\d.]+) mm, ([\d.]+) mm\): Via \[[^\]]+\]", blk):
-                spots.add((float(x), float(y)))
-    if not spots:
+for _ in range(6):
+    # vias only: removing dangling *tracks* cascades (each removal leaves the
+    # next segment dangling) and once ate a whole pre-routed trunk
+    viol = drc()
+    ids = {i["uuid"] for v in viol if v["type"] == "via_dangling" for i in v["items"]}
+    if _ == 0:      # plus tiny leftover stubs (< 0.5 mm), once only so it can't cascade
+        ids |= {i["uuid"] for v in viol if v["type"] == "track_dangling" for i in v["items"]
+                if float(i["description"].split("length ")[1].split(" mm")[0]) < 0.5}
+    if not ids:
         break
     src = PCB.read_text()
     n = 0
-    for x, y in spots:
-        pat = re.compile(r'\n\t\(via\n(?:\t\t[^\n]*\n)*?\t\t\(at %s %s\)\n(?:\t\t[^\n]*\n)*?\t\)' % (
-            re.escape(f"{x:g}"), re.escape(f"{y:g}")))
+    for u in ids:
+        # a top-level (segment ...) / (via ...) block containing this uuid
+        pat = re.compile(r'\n\t\((?:segment|via|arc)\n(?:\t\t[^\n]*\n)*?\t\t\(uuid "%s"\)\n(?:\t\t[^\n]*\n)*?\t\)' % re.escape(u))
         src, k = pat.subn("", src, count=1)
         n += k
     PCB.write_text(src)
-    print(f"removed {n} dangling via(s) at {sorted(spots)}")
-print(re.search(r"Found \d+ violations|\*\* Found.*", rpt) and "", end="")
+    print(f"cleanup: removed {n} dangling via(s)/track segment(s)")

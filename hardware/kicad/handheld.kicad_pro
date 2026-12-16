@@ -426,6 +426,14 @@
       {
         "netclass": "GND",
         "pattern": "GND"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "3V3_WIFI"
+      },
+      {
+        "netclass": "3V3",
+        "pattern": "1V1"
       }
     ]
   },

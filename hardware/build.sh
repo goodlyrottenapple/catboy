@@ -19,14 +19,16 @@ for i in 1; do
     --router.max_passes=150 --router.automatic_neckdown=false --router.job_timeout=00:09:00 \
     --gui.enabled=false > kicad/freerouting.log 2>&1
   n=$(grep "Auto-routing stage completed" kicad/freerouting.log | grep -o -E "\(([0-9]+) unrouted" | grep -o -E "[0-9]+")
-  echo "route attempt $i: $n unrouted"
+  echo "route attempt $i: $n unrouted in the router (GND included: it comes from the pours; see KiCad's count below)"
   if [ "$n" -lt "$best" ]; then best=$n; cp kicad/handheld.ses kicad/best.ses; fi
   [ "$n" = "0" ] && break
 done
 mv kicad/best.ses kicad/handheld.ses
 $KPY route.py import 2>&1 | quiet
+out=$($KPY add_slots.py 2>&1) || { echo "$out" | quiet; exit 1; }; echo "$out" | quiet
 python3 cleanup.py
 $KPY fix_islands.py 2>&1 | quiet
+$KPY silk.py 2>&1 | quiet
 python3 gen_sch.py
 (cd kicad && $KCLI sch erc -o erc.rpt handheld.kicad_sch | grep Found)
 (cd kicad && $KCLI pcb drc --schematic-parity -o drc.rpt handheld.kicad_pcb | grep Found)

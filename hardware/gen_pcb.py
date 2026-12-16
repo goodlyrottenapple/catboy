@@ -21,6 +21,10 @@ L = circuit.L
 OUT = HERE / "kicad" / "handheld.kicad_pcb"
 OX, OY = 100.0, 100.0          # board origin on the KiCad page
 SCH_NS = uuid.UUID("7d3a5f1e-1c1b-4a51-9a52-6a0d1d2f3b40")   # must match gen_sch.py
+# antenna end of the Wi-Fi module up to the board edge, 0.5 mm extra each side
+# (stops short of the module's first pin row, which starts 8.0 mm down the body)
+ANT = (L["WIFI_X0"] - 0.5, 0.0, L["WIFI_X0"] + L["WIFI_W"] + 0.5, L["WIFI_Y0"] + L["WIFI_ANT_L"])
+REF_REFS = {v[0] for v in circuit.REF_PARTS.values()}
 
 
 def V(x, y):
@@ -57,12 +61,16 @@ ORIENT = {
     "qfn_pins1_14_bottom": lambda fp: _avg(fp, {str(i) for i in range(1, 15)}, 1) > 3,
     # U.FL: signal pad on the left (towards the chip), ground pads to its right
     "ufl_signal_left": lambda fp: _avg(fp, {"1"}, 0) < _avg(fp, {"2", "3"}, 0) - 0.5,
-    # FH34SRJ: FPC enters over the contact row -> contact row towards +x (the slot)
-    "fpc_mouth_right": lambda fp: _avg(fp, {str(i) for i in range(1, 11)}, 0) > 0,
+    # FH34SRJ (back-flip): the solder tails are at the BACK, beside the flip
+    # actuator; the FPC goes in at the front, the mounting-tab side (Hirose fig. 1)
+    # -> contact row away from the slot, tabs towards +x (the slot)
+    "fpc_mouth_right": lambda fp: _avg(fp, {str(i) for i in range(1, 11)}, 0) < 0,
     # SKRT: plunger is opposite the signal pads -> signal pads towards -x
     "side_button_right": lambda fp: _avg(fp, {"1", "2", "3"}, 0) < 0,
     # JST-PH side entry: cable enters opposite the signal pads -> pads towards +x
     "jst_open_left": lambda fp: _avg(fp, {"1", "2"}, 0) > 0,
+    # ...plug entering from below: signal pads towards -y
+    "jst_open_down": lambda fp: _avg(fp, {"1", "2"}, 1) < 0,
 }
 
 
@@ -109,6 +117,17 @@ def place(board, p):
         if p["side"] == "B":
             fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
 
+    if p["orient"] and p["orient"].startswith("ref:"):
+        # Raspberry Pi reference block: put it where it sits on their board
+        # (front side, relative to the chip), then mirror the lot onto the back
+        r = circuit.REF["parts"][p["orient"][4:]]
+        rx, ry = L["RP_C"]
+        if fp.IsFlipped():
+            fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        fp.SetPosition(V(rx + r["pos"][0], ry + r["pos"][1]))
+        fp.SetOrientationDegrees(r["rot"])
+        fp.Flip(V(rx, ry), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        return fp
     if p["orient"]:
         rule = ORIENT[p["orient"]]
         for a in (0, 90, 180, 270):
@@ -127,9 +146,9 @@ def place(board, p):
     if p["orient"] == "usb_top":            # receptacle mouth flush with the top edge
         x0, y0, x1, y1 = courtyard_bbox(fp)
         shift(p["x"] - (x0 + x1) / 2, -y0)
-    elif p["orient"] == "fpc_mouth_right":   # mouth (0.5 mm past the contact pads' ends) at x
-        row = max(local(fp, q)[0] for q in pads_named(fp, {str(i) for i in range(1, 11)}))
-        shift(-(row + 0.4 + 0.5), 0)
+    elif p["orient"] == "fpc_mouth_right":   # mouth (housing front, 0.15 mm past the tabs) at x
+        tab = max(mm(q.GetBoundingBox().GetRight() - fp.GetPosition().x) for q in pads_named(fp, {"11", "12"}))
+        shift(-(tab + 0.15), 0)
     elif p["orient"] == "side_button_right":  # plunger tip (1.96 mm from origin) at x
         shift(-1.96, 0)
     return fp
@@ -258,83 +277,269 @@ def main():
 
     outline(board)
 
+    # the Wi-Fi module must stay clear of everything else (hand-solderable later)
+    wx0, wy0 = L["WIFI_X0"], L["WIFI_Y0"]
+    c_ = L["WIFI_CLEAR"]
+    clear = (wx0 - c_, wy0 - c_, wx0 + L["WIFI_W"] + c_, wy0 + L["WIFI_L"] + 0.6 + c_)
+    for fp in board.GetFootprints():
+        if fp.GetReference() == "U7":
+            continue
+        a, b, c, d = courtyard_bbox(fp)
+        if a < clear[2] and c > clear[0] and b < clear[3] and d > clear[1]:
+            raise SystemExit(f"{fp.GetReference()} is within {c_} mm of the Wi-Fi module")
+
+
     pre_segments = []
-    # ---- pre-routed connections on the ESP32's crowded right-hand side
     def mmxy(p_):
         return mm(p_.x) - OX, mm(p_.y) - OY
 
-    def trk(a_, b_, netname, w=0.2):
-        t = pcbnew.PCB_TRACK(board); t.SetStart(V(*a_)); t.SetEnd(V(*b_)); t.SetWidth(pcbnew.FromMM(w))
-        t.SetLayer(pcbnew.B_Cu); t.SetNet(net(netname)); board.Add(t)
-        pre_segments.append((a_, b_, w, netname))
+    # ---- Raspberry Pi's reference copper around the RP2354 (regulator zones,
+    # 1V1 / 3V3 distribution under the chip, decoupling and crystal tracks),
+    # mirrored onto the back exactly like the parts
+    rx, ry = L["RP_C"]
+    centre = V(rx, ry)
+    ref_boxes = []
+    ref_vias = []
+    for t_ in circuit.REF["tracks"]:
+        t = pcbnew.PCB_TRACK(board)
+        t.SetStart(V(rx + t_["a"][0], ry + t_["a"][1])); t.SetEnd(V(rx + t_["b"][0], ry + t_["b"][1]))
+        t.SetWidth(pcbnew.FromMM(t_["w"])); t.SetLayer(board.GetLayerID(t_["layer"])); t.SetNet(net(t_["net"]))
+        board.Add(t); t.Flip(centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        if t.GetLayer() == pcbnew.B_Cu:
+            pre_segments.append((mmxy(t.GetStart()), mmxy(t.GetEnd()), t_["w"], t_["net"]))
+    for v_ in circuit.REF["vias"]:
+        v = pcbnew.PCB_VIA(board); v.SetPosition(V(rx - v_["pos"][0], ry + v_["pos"][1]))
+        v.SetWidth(pcbnew.FromMM(v_["d"])); v.SetDrill(pcbnew.FromMM(max(v_["drill"], 0.3))); v.SetNet(net(v_["net"]))  # drill: JLC 2-layer min 0.3
+        board.Add(v); ref_vias.append(v)
+    for z_ in circuit.REF["zones"]:
+        z = pcbnew.ZONE(board); z.SetLayer(board.GetLayerID(z_["layer"]))
+        o = z.Outline(); o.NewOutline()
+        for x, y in z_["pts"]:
+            o.Append(pcbnew.FromMM(OX + rx + x), pcbnew.FromMM(OY + ry + y))
+        z.SetNetCode(net(z_["net"]).GetNetCode()); z.SetAssignedPriority(z_["priority"])
+        z.SetLocalClearance(pcbnew.FromMM(z_["clearance"])); z.SetMinThickness(pcbnew.FromMM(z_["min_w"]))
+        z.SetPadConnection(z_["connection"]); z.SetThermalReliefGap(pcbnew.FromMM(z_["thermal_gap"]))
+        z.SetThermalReliefSpokeWidth(pcbnew.FromMM(z_["spoke"]))
+        board.Add(z); z.Flip(centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        bb = z.GetBoundingBox()
+        ref_boxes.append((mm(bb.GetLeft()) - OX, mm(bb.GetTop()) - OY, mm(bb.GetRight()) - OX, mm(bb.GetBottom()) - OY))
 
-    def via_at(xy, netname):
-        v = pcbnew.PCB_VIA(board); v.SetPosition(V(*xy)); v.SetWidth(pcbnew.FromMM(0.6))
-        v.SetDrill(pcbnew.FromMM(0.3)); v.SetNet(net(netname)); board.Add(v)
+    # ---- pre-routed Wi-Fi links (the long, crowded ones): the reference board's
+    # own escape from the chip, a short drop to a via, then straight up the
+    # (otherwise empty) front layer and a short hop onto the module's pad.
+    # Board coordinates; pins/pads as placed (RP2354 at RP_C, ESP-12F origin at
+    # WIFI_X0 + 8, WIFI_Y0 + 16.26).
+    def route(netname, path, w=0.15):
+        """path: list of ("B"|"F", [(x, y), ...]) runs; a via joins consecutive runs"""
+        for k, (layer, pts) in enumerate(path):
+            for a_, b_ in zip(pts, pts[1:]):
+                t = pcbnew.PCB_TRACK(board); t.SetStart(V(*a_)); t.SetEnd(V(*b_)); t.SetWidth(pcbnew.FromMM(w))
+                t.SetLayer(pcbnew.B_Cu if layer == "B" else pcbnew.F_Cu); t.SetNet(net(netname)); board.Add(t)
+                pre_segments.append((a_, b_, w, netname))
+            if k + 1 < len(path):
+                v = pcbnew.PCB_VIA(board); v.SetPosition(V(*pts[-1])); v.SetWidth(pcbnew.FromMM(0.6))
+                v.SetDrill(pcbnew.FromMM(0.3)); v.SetNet(net(netname)); board.Add(v)
+                pre_segments.append((pts[-1], pts[-1], 0.6, netname))
+    px_l, px_r = rx - 3.438, rx + 3.438                       # left / right pin rows (track start)
+    wl, wr = L["WIFI_X0"] + 0.25, L["WIFI_X0"] + 15.75         # module pad centres, left / right
+    wy = lambda n: L["WIFI_Y0"] + 16.26 + {22: -7.75, 21: -5.75, 18: 0.25, 3: -3.75}[n]
+    # pin 37 (GPIO25, UART1 RX) <- module TXD (pad 22)
+    route("UART_RP_RX", [("B", [(px_l, ry + 0.4), (rx - 5.0, ry + 0.4), (rx - 5.6, ry + 1.0), (rx - 9.8, ry + 1.0),
+                                (rx - 9.8, ry - 0.1)]),
+                         ("F", [(rx - 9.8, ry - 0.1), (rx - 9.8, wy(22))]),
+                         ("B", [(rx - 9.8, wy(22)), (wl, wy(22))])])
+    # pin 36 (GPIO24, UART1 TX) -> module RXD (pad 21)
+    route("UART_RP_TX", [("B", [(px_l, ry + 0.8), (rx - 4.8, ry + 0.8), (rx - 5.4, ry + 1.4), (rx - 10.6, ry + 1.4),
+                                (rx - 10.6, ry - 0.9)]),
+                         ("F", [(rx - 10.6, ry - 0.9), (rx - 10.6, wy(21))]),
+                         ("B", [(rx - 10.6, wy(21)), (wl, wy(21))])])
+    # pin 34 (GPIO22) -> module IO0 (pad 18)
+    route("WIFI_IO0", [("B", [(px_l, ry + 1.6), (rx - 4.4, ry + 1.6), (rx - 5.0, ry + 2.2), (rx - 12.2, ry + 2.2),
+                              (rx - 12.2, ry - 0.1)]),
+                       ("F", [(rx - 12.2, ry - 0.1), (rx - 12.2, wy(18))]),
+                       ("B", [(rx - 12.2, wy(18)), (wl, wy(18))])])
+    r13 = mmxy(pads_named(fps["R13"], {"1"})[0].GetPosition())     # ...and its pull-up R13, just above the via
+    route("WIFI_IO0", [("B", [(rx - 12.2, wy(18)), (rx - 12.2, r13[1] + 1.3), (r13[0], r13[1] + 0.9), r13])])
+    # pin 8 (GPIO5) -> module EN (pad 3, the module's far side): out between the
+    # right-hand decoupling caps, up the front layer, round onto the pad
+    route("WIFI_EN", [("B", [(px_r, ry + 1.6), (rx + 5.2, ry + 1.6), (rx + 5.6, ry + 2.0), (rx + 9.5, ry + 2.0)]),
+                      ("F", [(rx + 9.5, ry + 2.0), (rx + 9.5, wy(3) + 0.8), (rx + 10.3, wy(3)), (wr + 1.9, wy(3))]),
+                      ("B", [(wr + 1.9, wy(3)), (wr, wy(3))])])
 
-    # RF: pin 1 out diagonally (away from the supply pins), then one straight line
-    rfy = 17.0
-    def RF(*pts, netname, w=0.25):
+    # ---- pre-routed VBUS trunk: the USB-C's two VBUS pads sit at the ends of its
+    # fine-pitch row; drop each straight down to a via, join them on the front
+    # layer and carry VBUS left to a via by the charger (the router does the rest)
+    vb = [mmxy(q.GetPosition()) for q in fps["J1"].Pads() if q.GetNetname() == "VBUS"]
+    yb = max(y for _, y in vb) + 3.0                        # below the connector, clear of the CC2 via
+    xl, xr = min(x for x, _ in vb), max(x for x, _ in vb)
+    route("VBUS", [("B", [(xr, vb[0][1]), (xr, yb)]), ("F", [(xr, yb), (xl, yb), (31.0, yb)]), ("B", [(31.0, yb), (31.0, yb)])], w=0.35)
+    route("VBUS", [("B", [(xl, vb[0][1]), (xl, yb)]), ("F", [(xl, yb), (xl, yb)])], w=0.35)
+    # ...then a back-layer spine along the top of the battery outline, with every
+    # VBUS pad of the charger / power path dropping straight onto it
+    pad = lambda ref, num: mmxy(pads_named(fps[ref], {num})[0].GetPosition())
+    drops = [pad("D2", "2"), pad("D7", "2"), pad("C1", "1")]
+    route("VBUS", [("B", [(31.0, yb), (min(x for x, _ in drops), yb)])], w=0.35)
+    for x, y in drops:
+        route("VBUS", [("B", [(x, y), (x, yb)])], w=0.35)
+    u2, c1 = pad("U2", "4"), pad("C1", "1")
+    route("VBUS", [("B", [u2, (u2[0] + 1.25, u2[1]), c1])], w=0.35)
+
+    # ---- pre-routed VSYS: from the power path by the charger to both 3.3 V
+    # regulators, steering clear of the Wi-Fi highways and the VBUS trunk:
+    # front-layer diagonal to the free strip above the battery's corner, then a
+    # back-layer run along the gap between the strip resistors and the RP2354
+    # block (up to U4) and a drop to U3
+    q1, d2 = pad("Q1", "2"), pad("D2", "1")
+    u3, u4 = pad("U3", "3"), pad("U4", "3")
+    hub = (50.0, 28.0)
+    route("VSYS", [("B", [q1, (d2[0] + 0.7, q1[1]), d2])], w=0.4)
+    route("VSYS", [("B", [q1, (q1[0], q1[1] + 2.1)]), ("F", [(q1[0], q1[1] + 2.1), hub]),
+                   ("B", [hub, (76.3, hub[1]), (76.3, u4[1]), u4])], w=0.4)
+    route("VSYS", [("B", [hub, (hub[0], u3[1]), u3])], w=0.4)
+    # ---- pre-routed battery leads: the whole load current (and the charge
+    # current) runs J3 + -> Q1's source, ~55 mm, so 0.6 mm wide (~70 mOhm)
+    # rather than the router's 0.25 mm (the - pad is through-hole, so it sits
+    # in both GND pours).
+    # It passes through Q3 (the battery-side switch FET, in the strip left of the
+    # pack): VBAT up the front to Q3's source, PP_MID from its drain on up to Q1.
+    jp, jn, q1s = pad("J3", "1"), pad("J3", "2"), pad("Q1", "3")
+    q3s, q3d = pad("Q3", "2"), pad("Q3", "3")
+    vx, vy = q1s[0] - 2.2, jp[1] - 2.5
+    yv = q3s[1] + 1.36                                      # VBAT turns in just below Q3's pins
+    route("VBAT", [("B", [jp, (jp[0], vy), (vx, vy)]), ("F", [(vx, vy), (vx, yv)]),
+                   ("B", [(vx, yv), (q3s[0], yv), q3s])], w=0.6)
+    route("PP_MID", [("B", [q3d, (vx, q3d[1])]), ("F", [(vx, q3d[1]), (vx, q1s[1])]),
+                     ("B", [(vx, q1s[1]), q1s])], w=0.6)
+    r26 = pad("R26", "2")                                   # power-switch gate pull-up: down and across to Q3's source
+    route("VBAT", [("B", [r26, (r26[0] + 1.0, r26[1] + 1.0), (r26[0] + 1.0, q3s[1]), q3s])], w=0.25)
+    r6 = pad("R6", "1")                                     # battery-sense divider: tap the trunk
+    c13g = pad("C13", "2")                                  # ...its filter cap's ground too
+    route("GND", [("B", [c13g, (c13g[0] + 1.3, c13g[1])]), ("F", [(c13g[0] + 1.3, c13g[1])] * 2)], w=0.3)
+    # the power switch's ground pin: neighbours leave room for one thermal spoke
+    # on the front, so tie it solid (it's in the back pour solidly anyway)
+    for q in pads_named(fps["SW10"], {"1"}):
+        q.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
+    r7g = pad("R7", "2")                                    # ...and its ground end: its own via (the
+    route("GND", [("B", [r7g, (r7g[0] + 1.3, r7g[1])]), ("F", [(r7g[0] + 1.3, r7g[1])] * 2)], w=0.3)   # pour there is a sliver)
+    # battery sense taps the battery side of Q3 (it must read on USB too, when
+    # both switch FETs are off): across on the back, then down the front beside
+    # the trunk to join it below Q3
+    route("VBAT", [("B", [r6, (r6[0] - 0.73, 14.6), (vx + 1.0, 14.6)]),
+                   ("F", [(vx + 1.0, 14.6), (vx + 1.0, yv + 1.0), (vx, yv + 2.0)])], w=0.25)
+    # RUN pull-up R8 -> 3V3 at R23 (front hop, left of BTN_B's front run)
+    r8, r23 = pad("R8", "2"), pad("R23", "2")
+    route("3V3", [("B", [r8, (r8[0] + 0.7, r8[1] - 0.68)]),
+                  ("F", [(r8[0] + 0.7, r8[1] - 0.68), (64.3, r8[1] - 0.68), (67.5, 52.3), (67.5, 48.6), (68.7, 47.62)]),
+                  ("B", [(68.7, 47.62), r23])], w=0.25)
+    c5 = pad("C5", "1")                                     # U4's input cap: straight between U4's pins
+    route("VSYS", [("B", [u4, c5])], w=0.4)
+    # VBUS to the ESD part U1 (left of the connector): its pin 5 drops onto the spine
+    u1 = pad("U1", "5")
+    route("VBUS", [("B", [u1, (u1[0], yb), (31.0, yb)])], w=0.35)
+    # ---- below the chip: Raspberry Pi's nested escapes (they don't cross).  RUN
+    # swings round outside the lot to its pull-up and the RESET switch; SWDIO /
+    # SWCLK end on their test pads; the D-pad lines end in vias (the router does
+    # the open front-layer legs to the buttons)
+    P_ = lambda n: pad("U6", n)
+    r8, sw8 = pad("R8", "1"), pad("SW8", "1")
+    route("RUN", [("B", [P_("26"), (rx - 1.2, ry + 4.5), (rx - 3.1, ry + 6.4), (53.0, ry + 6.4), (53.0, 58.4),
+                         (r8[0] - 0.6, 58.4), r8, (sw8[0] - 0.8, r8[1]), sw8])], w=0.2)
+    route("SWDIO", [("B", [P_("25"), (rx - 0.8, ry + 4.7), (rx - 3.1, ry + 7.0), (55.4, ry + 7.0), pad("TP2", "1")])])
+    route("SWCLK", [("B", [P_("24"), (rx - 0.4, ry + 4.9), (rx - 3.1, ry + 7.6), (58.2, ry + 7.6), pad("TP1", "1")])])
+    route("BTN_UP", [("B", [P_("27"), (rx - 1.6, ry + 4.3), (rx - 3.1, ry + 5.8), (59.0, ry + 5.8)]),
+                     ("F", [(59.0, ry + 5.8), (59.0, ry + 5.8)])])
+    route("BTN_DOWN", [("B", [P_("28"), (rx - 2.0, ry + 4.1), (rx - 3.1, ry + 5.2), (56.0, ry + 5.2)]),
+                       ("F", [(56.0, ry + 5.2), (56.0, ry + 5.2)])])
+    route("BTN_LEFT", [("B", [P_("29"), (rx - 2.4, ry + 3.9), (rx - 3.1, ry + 4.6), (55.0, ry + 4.6)]),
+                       ("F", [(55.0, ry + 4.6), (55.0, ry + 4.6)])])
+    route("BTN_RIGHT", [("B", [P_("31"), (rx - 3.8, ry + 2.8), (rx - 4.4, ry + 3.4), (54.0, ry + 3.4)]),
+                        ("F", [(54.0, ry + 3.4), (54.0, ry + 3.4)])])
+    # 3V3: the regulator's output straight into the reference block (C41's 3V3
+    # pad at the chip's top-left corner), so the on-chip 3V3 network never
+    # depends on the router finding a way in
+    u3o, c41 = pad("U3", "2"), pad("C41", "1")
+    route("3V3", [("B", [u3o, (58.4, u3o[1]), (58.4, c41[1] - 0.5), c41])], w=0.25)
+    r20 = pad("R20", "1")       # ...and a branch to the AVDD filter resistor (also fed by their pour)
+    route("3V3", [("B", [(58.4, u3o[1]), (58.4, r20[1] + 0.4), r20])], w=0.25)
+
+    # ...and on to the charge pump's group below the chip (U5 V+, C10, D3, R8, R23),
+    # from C42's 3V3 pad, under the HOME escape, to R23
+    c42, r23 = pad("C42", "1"), pad("R23", "2")
+    route("3V3", [("B", [c42, (c42[0] + 0.7, c42[1]), (c42[0] + 1.3, c42[1] + 0.6), (r23[0] - 2.5, r23[1] - 1.1),
+                         (r23[0] - 1.1, r23[1]), r23])], w=0.25)
+
+    # SELECT (pin 15, GPIO11) and the speaker PWM (pin 32, GPIO20): a short
+    # escape straight out of the pin row to a via; the router takes it from there
+    for netname, pin, sx_ in (("BTN_SELECT", "15", 1), ("SPK_PWM", "32", -1)):
+        q = P_(pin)
+        route(netname, [("B", [q, (q[0] + sx_ * 0.9, q[1])]), ("F", [(q[0] + sx_ * 0.9, q[1])] * 2)])
+    # HOME (pin 18): Raspberry Pi's escape, outermost of the right-hand three, to a via
+    route("BTN_MENU", [("B", [P_("18"), (rx + 2.0, ry + 4.2), (rx + 3.4, ry + 5.6), (rx + 4.7, ry + 5.6)]),
+                       ("F", [(rx + 4.7, ry + 5.6), (rx + 4.7, ry + 5.6)])])
+    # ---- USB D+/D-: the long haul from the series resistors at the chip, up the
+    # free front-layer corridor between the Wi-Fi highways and the module, then
+    # across just under the USB-C's pad row to a via each (the router does the
+    # short hops from the connector pads and the ESD part)
+    dp, dn = pad("R15", "1"), pad("R16", "1")
+    route("USB_DP", [("B", [dp, (dp[0], 29.9), (57.0, 29.9)]), ("F", [(57.0, 29.9), (57.0, 8.1), (42.6, 8.1), (42.6, 9.3)]),
+                     ("B", [(42.6, 9.3), (42.6, 9.3)])])
+    route("USB_DN", [("B", [dn, (dn[0], 30.6), (56.3, 30.6)]), ("F", [(56.3, 30.6), (56.3, 8.7), (44.03, 8.7), (44.03, 9.25)]),
+                     ("B", [(44.03, 9.25), (44.03, 9.25)])])
+
+    # ---- display bus: Raspberry Pi's escapes between their decoupling caps, then
+    # a nested staircase up and under the FPC connector onto its pads
+    j2 = {q.GetNetname(): mmxy(q.GetPosition()) for q in fps["J2"].Pads() if q.GetNetname().startswith("LCD_")}
+    bus = [("LCD_SCLK", "4", [(rx + 4.378, ry - 1.6), (rx + 4.778, ry - 2.0)], 74.0),
+           ("LCD_SI", "5", [(rx + 4.6, ry - 1.2), (rx + 5.0, ry - 1.6)], 74.5),
+           ("LCD_SCS", "7", [], 75.0),
+           ("LCD_EXTCOMIN", "9", [], 75.5),
+           ("LCD_DISP", "10", [], 76.0)]
+    for netname, pin_, jog, xv in bus:
+        p0 = P_(pin_)
+        pts = [p0] + jog
+        y_run = pts[-1][1]
+        pts += [(xv, y_run), (xv, j2[netname][1]), j2[netname]]
+        route(netname, [("B", pts)])
+        if netname == "LCD_DISP":
+            disp_run = (xv, min(y_run, j2[netname][1]), max(y_run, j2[netname][1]))
+    # Sharp's panel parts by J2: 1 uF across its 5 V / GND pads, 470 pF on DISP
+    c14v, c14g = pad("C14", "2"), pad("C14", "1")
+    j2p = [(q.GetNetname(), mmxy(q.GetPosition())) for q in fps["J2"].Pads()]
+    near = lambda n, y: min((xy for nn, xy in j2p if nn == n and xy[0] < c14v[0] + 2.5), key=lambda xy: abs(xy[1] - y))
+    j5, jg = near("5V", c14v[1]), near("GND", c14g[1])
+    route("5V", [("B", [c14v, (j5[0] - 0.8, j5[1]), j5])], w=0.2)
+    route("GND", [("B", [c14g, (jg[0] - 0.8, jg[1]), jg])], w=0.2)
+    c15 = pad("C15", "2")
+    xv_, y0_, y1_ = disp_run
+    assert y0_ + 0.3 < c15[1] < y1_ - 0.3, f"C15 is off the DISP run {disp_run}"
+    route("LCD_DISP", [("B", [c15, (xv_, c15[1])])], w=0.2)
+
+    # On the reference board the whole chip side is a 3V3 pour; inside the block
+    # it supplies just three links (found by deleting it there and re-checking):
+    # IOVDD pin 1 and pin 45 into the 3V3 ring under the chip, and pin 44 to 45.
+    # Here that side is ground, so make those links with short tracks instead
+    # (reference coordinates, mirrored like the rest).
+    for pts in (((-3.45, -2.8), (-2.5, -2.8), (-2.5, -2.6)),      # pin 1 -> ring
+                ((3.45, -2.8), (2.5, -2.8), (2.5, -2.6)),         # pin 45 -> ring
+                ((3.45, -2.4), (3.45, -2.8))):                   # pin 44 - pin 45
         for a_, b_ in zip(pts, pts[1:]):
-            trk(a_, b_, netname, w)
+            t = pcbnew.PCB_TRACK(board)
+            t.SetStart(V(rx + a_[0], ry + a_[1])); t.SetEnd(V(rx + b_[0], ry + b_[1]))
+            t.SetWidth(pcbnew.FromMM(0.2)); t.SetLayer(pcbnew.F_Cu); t.SetNet(net("3V3"))
+            board.Add(t); t.Flip(centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+            pre_segments.append((mmxy(t.GetStart()), mmxy(t.GetEnd()), 0.2, "3V3"))
 
-    u6 = fps["U6"]
-    P = lambda fp, n: mmxy(pads_named(fp, {n})[0].GetPosition())
-    netpad = lambda fp, netname: [mmxy(q.GetPosition()) for q in fp.Pads() if q.GetNetname() == netname][0]
-    # XTAL_P: pin 54 straight to the series inductor
-    p54 = P(u6, "54"); k54 = (p54[0] + 1.2, p54[1])     # straight out, clear of pin 55
-    trk(p54, k54, "XTAL_P"); trk(k54, netpad(fps["L3"], "XTAL_P"), "XTAL_P")
-    # VDDA: tie 55-56, stub to C17, then a via so 3V3 arrives on the front layer
-    trk(P(u6, "55"), P(u6, "56"), "3V3")
-    c17 = netpad(fps["C17"], "3V3")
-    trk(P(u6, "56"), c17, "3V3")
-    v2 = (c17[0] + 1.0 if c17[0] > 62.6 else c17[0] - 1.0, c17[1])
-    trk(c17, v2, "3V3", 0.25); via_at(v2, "3V3")
-    # VDDA cap ground straight to the crystal cap's ground (that corner is otherwise a pour island)
-    trk(netpad(fps["C17"], "GND"), netpad(fps["C23"], "GND"), "GND", 0.25)
-    # CPU supply: pin 46 -> via (between the display lanes) -> C20
-    p46 = P(u6, "46")
-    v1 = (p46[0] + 1.6, p46[1] + 0.4)
-    k1 = (p46[0] + 0.9, p46[1])            # straight out of the pad first, clear of pin 47
-    trk(p46, k1, "3V3"); trk(k1, v1, "3V3"); via_at(v1, "3V3")
-    trk(v1, netpad(fps["C20"], "3V3"), "3V3")
-
-    p1 = P(u6, "1")
-    c25 = netpad(fps["C25"], "RF_LNA"); l2a = netpad(fps["L2"], "RF_LNA"); l2b = netpad(fps["L2"], "RF_ANT")
-    c26 = netpad(fps["C26"], "RF_ANT"); j4 = netpad(fps["J4"], "RF_ANT")
-    trk(p1, (p1[0], p1[1] + 0.3), "RF_LNA", 0.2)                # thin neck at the 0.4 mm-pitch pin
-    RF((p1[0], p1[1] + 0.3), (p1[0] + 0.5, p1[1] + 0.8), (p1[0] + 0.8, rfy), c25, l2a, netname="RF_LNA")
-    RF(l2b, c26, j4, netname="RF_ANT")
-
-    # RF supply: pins 2+3 -> C16 -> C15 -> C14 -> ferrite, straight down then across
-    p2, p3 = P(u6, "2"), P(u6, "3")
-    c16 = netpad(fps["C16"], "3V3_RF"); c15 = netpad(fps["C15"], "3V3_RF")
-    c14 = netpad(fps["C14"], "3V3_RF"); fb = netpad(fps["FB1"], "3V3_RF")
-    trk(p3, p2, "3V3_RF", 0.2)
-    trk(p2, (p2[0], p2[1] + 0.5), "3V3_RF", 0.2)                 # thin neck at the pin
-    trk((p2[0], p2[1] + 0.5), fb, "3V3_RF", 0.3)  # the rail: pins -> C16 -> C15 -> C14 -> ferrite on x = 60.2
-
-    # BTN_RIGHT: pin 11 jogs into unused pin 12's lane, then down to a via
-    p11, p12 = P(u6, "11"), P(u6, "12")
-    j11 = (p12[0], p11[1] + 1.1); v11 = (p12[0], p11[1] + 2.3)
-    trk(p11, (p11[0], p11[1] + 0.7), "BTN_RIGHT", 0.15); trk((p11[0], p11[1] + 0.7), j11, "BTN_RIGHT", 0.15)
-    trk(j11, v11, "BTN_RIGHT", 0.15); via_at(v11, "BTN_RIGHT")
-
-    # BOOT: pin 5 straight down beside the RF supply rail to a via below the ferrite
-    p5 = P(u6, "5")
-    v5 = (p5[0], netpad(fps["FB1"], "3V3")[1] + 1.3)
-    trk(p5, v5, "BOOT", 0.15); via_at(v5, "BOOT")
-
-    # BTN_DOWN: pin 23 (left column) straight to a via in the gap below the USB resistors
-    p23 = P(u6, "23")
-    v23 = (p23[0] - 1.2, p23[1] + 0.4)
-    trk(p23, (p23[0] - 0.6, p23[1]), "BTN_DOWN", 0.15); trk((p23[0] - 0.6, p23[1]), v23, "BTN_DOWN", 0.15)
-    via_at(v23, "BTN_DOWN")
-
-    # EN: pin 4 straight down the gap left of the RF supply caps to a via
-    p4 = P(u6, "4")
-    v3 = (p4[0] + 0.15, p4[1] + 1.35)     # straight to the front layer, between the rail and BOOT
-    trk(p4, (p4[0], p4[1] + 0.7), "EN"); trk((p4[0], p4[1] + 0.7), v3, "EN"); via_at(v3, "EN")
+    # a few reference ground vias (from round their flash / USB) land on our own
+    # pre-routed tracks: drop those
+    def seg_d(px, py, a_, b_):
+        (ax, ay), (bx, by) = a_, b_
+        dx, dy = bx - ax, by - ay
+        k = 0 if dx == dy == 0 else max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(px - ax - k * dx, py - ay - k * dy)
+    for v in list(ref_vias):
+        vx, vy = mmxy(v.GetPosition())
+        if any(n_ != v.GetNetname() and seg_d(vx, vy, a_, b_) < 0.3 + w_ / 2 + 0.16 for a_, b_, w_, n_ in pre_segments):
+            board.Remove(v); ref_vias.remove(v)
 
     # ---- pre-routed USB-C CC2 escape: B5 sits between pads 0.15 mm away and can
     # only leave straight back; stub it to a via behind the connector (under the
@@ -358,11 +563,6 @@ def main():
         v.SetPosition(V(x, y)); v.SetWidth(pcbnew.FromMM(0.6)); v.SetDrill(pcbnew.FromMM(0.3))
         v.SetNet(gnd); board.Add(v)
 
-    # 3 x 3 vias in the ESP32's exposed ground pad (the pour can't reach it)
-    ep = pads_named(fps["U6"], {"57"})[0].GetPosition()
-    for dx in (-1.6, 0, 1.6):
-        for dy in (-1.6, 0, 1.6):
-            via(mm(ep.x) - OX + dx, mm(ep.y) - OY + dy)
 
     # fanout: every back-side GND pad gets a short stub to its own via into the
     # (nearly unbroken) front ground pour, so no pad depends on a pour island
@@ -372,7 +572,7 @@ def main():
             bb = q.GetBoundingBox()
             other.append((mm(bb.GetLeft()) - OX, mm(bb.GetTop()) - OY, mm(bb.GetRight()) - OX,
                           mm(bb.GetBottom()) - OY, q.GetNetname()))
-    placed_vias = []
+    placed_vias = [mmxy(v.GetPosition()) for v in ref_vias]     # keep fanout vias off the reference ones
 
     def seg_point(px, py, a_, b_):
         (ax, ay), (bx, by) = a_, b_
@@ -392,15 +592,15 @@ def main():
 
     forbidden = [(L["SLOT_X0"] - 1.2, L["SLOT_Y0"] - 1.2, L["SLOT_X1"] + 1.2, L["SLOT_Y1"] + 1.2)]
     forbidden += [(hx - 3.6, hy - 3.6, hx + 3.6, hy + 3.6) for hx, hy in L["MOUNT_HOLES"]]
+    forbidden += [(a - 0.5, b - 0.5, c + 0.5, d + 0.5) for a, b, c, d in ref_boxes]
+    forbidden.append(ANT)
     n_fan = 0
     for fp in board.GetFootprints():
-        if not fp.IsFlipped():
-            continue
+        if not fp.IsFlipped() or fp.GetReference() in REF_REFS:
+            continue                      # the reference block brings its own ground vias
         for q in fp.Pads():
             if q.GetNetname() != "GND" or q.GetAttribute() != pcbnew.PAD_ATTRIB_SMD:
                 continue
-            if fp.GetReference() in ("U6",) and q.GetNumber() == "57":
-                continue                       # already has vias in the pad
             c = q.GetPosition(); cx, cy = mm(c.x) - OX, mm(c.y) - OY
             bb = q.GetBoundingBox()
             half = max(mm(bb.GetWidth()), mm(bb.GetHeight())) / 2
@@ -473,6 +673,8 @@ def main():
                              mm(bb.GetRight()) - OX + 0.7, mm(bb.GetBottom()) - OY + 0.7))
     keep_out.append((L["SLOT_X0"] - 1.5, L["SLOT_Y0"] - 1.5, L["SLOT_X1"] + 1.5, L["SLOT_Y1"] + 1.5))
     keep_out += [(x - 1.2, y - 1.2, x + 1.2, y + 1.2) for x, y in placed_vias]
+    keep_out += [(a - 0.8, b - 0.8, c + 0.8, d + 0.8) for a, b, c, d in ref_boxes]
+    keep_out.append(ANT)
     W, H, R = L["PCB_W"], L["PCB_H"], L["CORNER_R"]
 
     def inside(x, y, m):
@@ -485,10 +687,14 @@ def main():
     while yy < H:
         xx = 4.0
         while xx < W:
-            if inside(xx, yy, 2.0) and not any(a <= xx <= c and b <= yy <= d for a, b, c, d in keep_out):
+            if inside(xx, yy, 2.0) and not any(a <= xx <= c and b <= yy <= d for a, b, c, d in keep_out) \
+                    and not any(seg_point(xx, yy, a_, b_) < 0.3 + w_ / 2 + 0.3 for a_, b_, w_, n_ in pre_segments):
                 via(xx, yy); n_stitch += 1
             xx += step
         yy += step
+    # the back pour's top-right corner (between the antenna keep-out and the screw)
+    for xy in ((77.2, 3.0), (77.2, 7.0)):
+        via(*xy); n_stitch += 1
     print("ground stitching vias:", n_stitch)
 
     # ground pours on both layers
@@ -505,6 +711,14 @@ def main():
     for x, y in rect(-1, L["HUMP_Y1"], L["PCB_W"] + 1, L["PCB_H"] + 1):
         o.Append(pcbnew.FromMM(OX + x), pcbnew.FromMM(OY + y))
     board.Add(rb)
+    # no copper under the module's PCB antenna (either layer), out to the board edge
+    ka = pcbnew.ZONE(board); ka.SetLayerSet(pcbnew.LSET.AllCuMask(2)); ka.SetIsRuleArea(True)
+    ka.SetDoNotAllowTracks(True); ka.SetDoNotAllowVias(True); ka.SetDoNotAllowZoneFills(True)
+    ka.SetDoNotAllowPads(False); ka.SetDoNotAllowFootprints(False)
+    o = ka.Outline(); o.NewOutline()
+    for x, y in rect(*ANT):
+        o.Append(pcbnew.FromMM(OX + x), pcbnew.FromMM(OY + y))
+    board.Add(ka)
     # nothing may be placed under the battery (it lies on the back)
     b = L["BATTERY"]
     zone(board, pcbnew.B_Cu, rect(b["x0"], b["y0"], b["x0"] + b["w"], b["y0"] + b["h"]), rule=True, no_fp=True)
@@ -520,22 +734,19 @@ def main():
     # button labels on the front silkscreen (visible while hand-soldering)
     labels = {"SW_UP": ("UP", 0, -4.3, 0), "SW_DOWN": ("DOWN", 0, 4.3, 0),
               "SW_LEFT": ("LEFT", -6.3, 0, 90), "SW_RIGHT": ("RIGHT", 6.3, 0, 90),
-              "SW_A": ("A", 0, -4.3, 0), "SW_B": ("B", 0, 4.3, 0), "SW_MENU": ("HOME", 0, 4.3, 0)}
-    for i, (k, (sx, sy)) in enumerate(L["SWITCHES"].items()):
+              "SW_A": ("A", 0, -4.3, 0), "SW_B": ("B", 0, 4.3, 0), "SW_MENU": ("HOME", 0, 4.3, 0), "SW_SELECT": ("SELECT", 0, 4.3, 0)}
+    for k, (sx, sy) in L["SWITCHES"].items():
         word, dx, dy, ang = labels[k]
         t = pcbnew.PCB_TEXT(board)
         t.SetText(word); t.SetPosition(V(sx + dx, sy + dy)); t.SetLayer(pcbnew.F_SilkS)
         t.SetTextSize(pcbnew.VECTOR2I(pcbnew.FromMM(1.0), pcbnew.FromMM(1.0)))
         t.SetTextThickness(pcbnew.FromMM(0.15)); t.SetTextAngleDegrees(ang)
         board.Add(t)
-        fps[f"SW{i + 1}"].Reference().SetVisible(False)
+        fps[circuit.SW_REFS[k]].Reference().SetVisible(False)
 
-    text("memlcd handheld", L["AXIS_X"], L["PCB_H"] - 12, 2.0)
-    text("ESP32-S3  ·  LS032B7DD02", L["AXIS_X"], L["PCB_H"] - 8.5, 1.2)
     bx, by = L["BATT_CONN"]
-    text("BATT  + / -", bx, by + 5.2, 1.0)
-    text("BOOT", L["PCB_W"] - 6.5, L["SIDE_BTN_Y"][0], 0.8)
-    text("RST", L["PCB_W"] - 6.5, L["SIDE_BTN_Y"][1], 0.8)
+    text("BATT  1=+", bx, by - 7.4, 0.9)
+    text("RESET", L["RUN_BTN"][0], L["RUN_BTN"][1] - 3.6, 0.8)
 
     OUT.parent.mkdir(exist_ok=True)
     # drill / placement origin at the bottom-left corner -> positive CPL coordinates

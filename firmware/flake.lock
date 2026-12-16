@@ -1,0 +1,44 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795959198,
+        "narHash": "sha256-HunDlGCH5bjca3BHwRWYAEysLtHazGhqteeKXWH04Pk=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "d9479961b0aad699cf4ab2f6b5b4d8751dabeaea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "peanut-gb": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1789996258,
+        "narHash": "sha256-oD2U01owSRI+kIlM15i2xrOMDkzvhCEoWXymPejlyGQ=",
+        "owner": "deltabeard",
+        "repo": "Peanut-GB",
+        "rev": "d0bcca771c83a2638c93a9ae61f3d51f226dc905",
+        "type": "github"
+      },
+      "original": {
+        "owner": "deltabeard",
+        "repo": "Peanut-GB",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "peanut-gb": "peanut-gb"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

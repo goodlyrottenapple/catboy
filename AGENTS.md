@@ -1,8 +1,9 @@
 # CatBoy developer guide
 
 For people and coding agents writing software for the CatBoy handheld.
-Hardware build details (PCB, case, ordering, assembly) are in
-[README.md](README.md); the emulator's internals are in
+Hardware details are in [docs/](docs/) ([electronics](docs/electronics.md),
+[display clock](docs/display-clock.md), [ordering](docs/ordering.md),
+[build guide](docs/build-guide.md)); the emulator's internals are in
 [firmware/README.md](firmware/README.md).  Claude Code also has a step-by-step
 skill for this in [.claude/skills/catboy-dev/SKILL.md](.claude/skills/catboy-dev/SKILL.md).
 

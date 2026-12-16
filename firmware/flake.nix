@@ -66,6 +66,7 @@
             installPhase = ''
               mkdir -p $out
               cp build/gb.uf2 build/gb.elf build/gb.bin build/boardtest.uf2 build/lcdspeed.uf2 $out/
+              if [ -f build/xmas.uf2 ]; then cp build/xmas.uf2 $out/; fi   # only with assets/onecat (not in the repo)
             '';
           } // t.env);
           roms = romsFor pkgs;
@@ -78,6 +79,7 @@
       # nix run .#keys             play from the Mac keyboard over USB, shows the board's output
       # nix run .#boardtest        test a freshly assembled board (display, buttons, speaker, battery, Wi-Fi)
       # nix run .#lcdspeed         cycle the display's SPI clock 2 -> 12.5 MHz to find a panel's limit
+      # nix run .#xmas             Christmas demo: boot logo, QR code to the repo, singing cats
       apps = forAll (pkgs:
         let
           fw = self.packages.${pkgs.stdenv.hostPlatform.system}.firmware;
@@ -92,6 +94,14 @@
           '';
           boardtest = app "gb-boardtest" ''
             picotool load -f -x ${fw}/boardtest.uf2   # a blank board is already in BOOTSEL
+          '';
+          xmas = app "gb-xmas" ''
+            if [ ! -f ${fw}/xmas.uf2 ]; then
+              echo "xmas wasn't built: put Tile32x32_2.zip from https://bowpixel.itch.io/one-cat" >&2
+              echo "in firmware/assets/onecat/ (see assets/README.md) and use a path: flake ref" >&2
+              exit 1
+            fi
+            picotool load -f -x ${fw}/xmas.uf2
           '';
           lcdspeed = app "gb-lcdspeed" ''
             picotool load -f -x ${fw}/lcdspeed.uf2

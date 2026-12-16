@@ -35,6 +35,9 @@ from code in this repo.
 * 🧪 **Board test** for freshly assembled units: display, speaker, buttons,
   battery, Wi-Fi
 * ⚡ **Overclocked display**, tuned per panel (see below)
+* 🎄 **Christmas demo**: a cat to walk, jump and meow in the snow, a cat
+  choir for Jingle Bells and a QR code to this repo (`nix run .#xmas`; needs
+  the free "One Cat" sprites, see below)
 
 ## 🚀 Quick start
 
@@ -46,6 +49,7 @@ cd firmware
 nix run "path:$PWD#boardtest"              # 🧪 new board? test it first
 nix run "path:$PWD#flash"                  # 🎮 the emulator
 nix run "path:$PWD#rom" -- game.gb         # 💾 your own ROM (up to 1 MiB)
+nix run "path:$PWD#xmas"                   # 🎄 the Christmas demo
 ```
 
 A blank board starts in its USB bootloader by itself.  To force it, hold
@@ -90,4 +94,10 @@ parts keep their own terms: Peanut-GB and minigb_apu (MIT, fetched by the
 Nix flake), the Spleen font (BSD-2-Clause, generated at build time), the
 LCSC/EasyEDA footprints and 3D models in `hardware/lib/`, and Raspberry Pi's
 RP2350 reference layout (`hardware/lib/rp2350_ref.json`, `rpi.pretty`).
+The Christmas demo's cat is "One Cat" by
+[bowpixel](https://bowpixel.itch.io/one-cat), whose licence allows use but not
+redistribution, so it is **not in this repo**: download it yourself into
+`firmware/assets/onecat/` (see [firmware/assets/README.md](firmware/assets/README.md))
+and the build converts it.  The meows are CC0 recordings from freesound.org by
+skymary, Lukey1028, PolterKaist and escobarrb26 (`firmware/src/xmas_meows.h`).
 No Game Boy ROMs are included.

@@ -93,6 +93,10 @@ panel has a different limit** before artefacts appear (one unit was clean at
   blanks the corners (`corners()` in `main.c`).
 * The panel keeps its image with no CPU involvement; the driver toggles
   EXTCOMIN from a timer.  An idle program can just sleep.
+* `src/xmas.c` is a compact example of a whole program: shapes painted
+  once into packed bitmaps, a static background copied each frame, two
+  buffers sent alternately, and a sample-level synth on a fixed 16.7 ms tick.
+  `boot_anim_play()` (`bootanim.h`) gives any program the CAT BOY intro.
 * Text: `font5x8.h` (Spleen 5×8, generated at build time):
   `FONT[c - 32][row] >> (7 - col) & 1`, `FONT_W` × `FONT_H`.
 
@@ -137,6 +141,7 @@ nix develop "path:$PWD"                     # shell with cmake, ninja, picotool,
 nix run "path:$PWD#flash"                   # emulator
 nix run "path:$PWD#boardtest"               # board test
 nix run "path:$PWD#lcdspeed"                # display clock sweep
+nix run "path:$PWD#xmas"                    # Christmas demo (a good example program)
 nix run "path:$PWD#rom" -- game.gb          # a ROM into 0x100000 (yours; never commit ROMs)
 nix run "path:$PWD#keys"                    # drive the emulator from the Mac keyboard over USB
 ```
@@ -233,7 +238,9 @@ int main(void) {
 hardware/   PCB generated from Python (layout.py = dimensions, circuit.py = parts)
 case/       OpenSCAD enclosure (enclosure.scad), jigs, exported STLs
 firmware/   C firmware + Nix flake: src/main.c (emulator), src/boardtest.c,
-            src/lcdspeed.c, src/{lcd,audio,battery,storage,ui,widescreen}.c
+            src/lcdspeed.c, src/xmas.c (demo: drawing, synth, input),
+            src/bootanim.c (CAT BOY logo for any program),
+            src/{lcd,audio,battery,storage,ui,widescreen}.c
             tools/ (keys.py, mkfont.py, mklogo.py, host harness),
             micropython/ (original bring-up scripts)
 docs/img/   renders

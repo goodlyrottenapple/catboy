@@ -17,3 +17,6 @@ __pycache__/
 *.gbc
 *.sav
 *.uf2
+# third-party art we may use but not redistribute (see firmware/assets/README.md)
+firmware/assets/*
+!firmware/assets/README.md

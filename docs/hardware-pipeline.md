@@ -58,6 +58,12 @@ python3 make_fab.py               # -> fab/
 ```
 Then export the STLs from `case/enclosure.scad` (`-D 'part="front"'` etc.).
 
+**Renders** for the docs (`docs/img/front.png`, `exploded.png`,
+`kicad_exploded.png`) come from `case/render.sh`, in the printed unit's
+colours (`C_FRONT`, `C_COVER`, `C_CAPS`, `C_PCB`, `C_GLASS` in
+`enclosure.scad`); the back view needs `case/board/board_full.stl` from the
+fit check below.
+
 **Fit check** (real board vs. case): exports every component's 3D model from
 KiCad and every printed part from OpenSCAD in its assembled position, then
 reports collisions and anything closer than 0.3 mm:

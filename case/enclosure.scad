@@ -608,9 +608,18 @@ module fpc_jig() {
 SWITCH_POS = [[DPAD_C[0], DPAD_C[1] - DPAD_OFFSET], [DPAD_C[0], DPAD_C[1] + DPAD_OFFSET],
               [DPAD_C[0] - DPAD_OFFSET, DPAD_C[1]], [DPAD_C[0] + DPAD_OFFSET, DPAD_C[1]],
               BTN_A, BTN_B, BTN_MENU, BTN_SELECT];
+// render colours, matched to the first printed unit (photos): lime front,
+// pink back cover, yellow caps, purple PCB.  Set ~1/0.78 brighter than the
+// photos, since OpenSCAD's lighting renders a face-on surface at 78 %.
+C_FRONT = "#8cff6e";
+C_COVER = "#ff6287";
+C_CAPS  = "#ffff58";
+C_PCB   = "#784086";
+C_GLASS = "#4c6270";
+
 module pcb_model() {
-    color("#1d4d2b") translate([0, 0, -PCB_T]) linear_extrude(PCB_T) pcb2d();
-    color("silver") translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+    color(C_PCB) translate([0, 0, -PCB_T]) linear_extrude(PCB_T) pcb2d();
+    color(C_GLASS) translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
     color("dimgray") for (s = SWITCH_POS) translate(concat(P(s[0], s[1]), [0])) translate([-3, -3, 0]) cube([6, 6, SW_PLUNGER_TOP]);
     color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]])
         cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
@@ -624,6 +633,15 @@ module pcb_model() {
     // button-head screws at the bottom corners, heads on the bare PCB back
     color("silver") for (h = SCREWS_BOTTOM) translate(concat(P(h[0], h[1]), [-PCB_T - 1.3])) cylinder(d1 = 2.6, d2 = 3.5, h = 1.3);
 }
+module kicad_exploded_scene() {
+    color(C_PCB) translate([0, 0, -PCB_T]) import("board/board_full.stl");
+    color(C_FRONT, 0.6) translate([0, 0, 12]) front_shell();
+    color(C_COVER) translate([0, 0, -16]) cover();
+    color(C_CAPS) translate([0, 0, 12]) caps();
+    color("white") translate([0, 0, 6]) display_bed();
+    color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4] - 8]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
+}
+
 module caps() { dpad_cap(); round_cap(BTN_A, BTN_AB_D); round_cap(BTN_B, BTN_AB_D); round_cap(BTN_MENU, BTN_MENU_D); round_cap(BTN_SELECT, BTN_MENU_D); }
 
 // ---- part selector -------------------------------------------------------------------------------
@@ -661,31 +679,25 @@ else if (part == "battery_asm") translate([BATTERY[0], -BATTERY[1] - BATTERY[3],
                                     cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
 // the real board (KiCad export, case/board/board_full.stl) inside the case
 else if (part == "kicad_closed") {
-    color("#1d4d2b") translate([0, 0, -PCB_T]) import("board/board_full.stl");
-    color("#2f7a7a", 0.5) front_shell(); color("#2f7a7a", 0.5) cover(); color("orange") caps();
-    color("white") display_bed(); color("silver") translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+    color(C_PCB) translate([0, 0, -PCB_T]) import("board/board_full.stl");
+    color(C_FRONT, 0.5) front_shell(); color(C_COVER, 0.5) cover(); color(C_CAPS) caps();
+    color("white") display_bed(); color(C_GLASS) translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
     color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
 }
 else if (part == "kicad_section") {     // cut at x = SECTION_X, looking from +x
-    color("#1d4d2b") cut() translate([0, 0, -PCB_T]) import("board/board_full.stl");
-    color("#2f7a7a") cut() front_shell(); color("#2f7a7a") cut() cover(); color("orange") cut() caps();
+    color(C_PCB) cut() translate([0, 0, -PCB_T]) import("board/board_full.stl");
+    color(C_FRONT) cut() front_shell(); color(C_COVER) cut() cover(); color(C_CAPS) cut() caps();
     color("white") cut() display_bed();
-    color("silver") cut() translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
+    color(C_GLASS) cut() translate([0, 0, DISPLAY_Z0]) linear_extrude(GLASS_T) rrect(GLASS_X0 + GLASS_SHIFT_X, GLASS_Y0, GLASS_W, GLASS_H, 0.01);
     color("tan") cut() translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4]]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
 }
-else if (part == "kicad_exploded") {
-    color("#1d4d2b") translate([0, 0, -PCB_T]) import("board/board_full.stl");
-    color("lightgray", 0.55) translate([0, 0, 12]) front_shell();
-    color("gray") translate([0, 0, -16]) cover();
-    color("orange") translate([0, 0, 12]) caps();
-    color("white") translate([0, 0, 6]) display_bed();
-    color("tan") translate([BATTERY[0], -BATTERY[1] - BATTERY[3], -PCB_T - 0.6 - BATTERY[4] - 8]) cube([BATTERY[2], BATTERY[3], BATTERY[4]]);
-}
-else if (part == "closed")   { pcb_model(); color("#2f7a7a") front_shell(); color("#2f7a7a") cover(); color("orange") caps(); color("white") display_bed(); }
+else if (part == "kicad_exploded") kicad_exploded_scene();
+else if (part == "kicad_exploded_back") rotate([180, 0, 0]) kicad_exploded_scene();   // turned over: the back lit
+else if (part == "closed")   { pcb_model(); color(C_FRONT) front_shell(); color(C_COVER) cover(); color(C_CAPS) caps(); color("white") display_bed(); }
 else {
     pcb_model();
-    color("lightgray", 0.55) translate([0, 0, 10]) front_shell();
-    color("gray") translate([0, 0, -12]) cover();
-    color("orange") translate([0, 0, 10]) caps();
+    color(C_FRONT, 0.6) translate([0, 0, 10]) front_shell();
+    color(C_COVER) translate([0, 0, -12]) cover();
+    color(C_CAPS) translate([0, 0, 10]) caps();
     color("white") display_bed();
 }

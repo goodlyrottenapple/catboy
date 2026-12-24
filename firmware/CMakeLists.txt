@@ -26,20 +26,24 @@ add_custom_command(
     COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/tools/mkfont.py $ENV{SPLEEN_BDF} ${CMAKE_CURRENT_BINARY_DIR}/font5x8.h
     DEPENDS ${CMAKE_CURRENT_LIST_DIR}/tools/mkfont.py)
 
-add_executable(gb src/main.c src/lcd.c src/ui.c src/storage.c src/battery.c src/widescreen.c src/audio.c $ENV{PEANUT_GB_PATH}/examples/sdl2/minigb_apu/minigb_apu.c ${CMAKE_CURRENT_BINARY_DIR}/font5x8.h)
-target_include_directories(gb PRIVATE src ${CMAKE_CURRENT_BINARY_DIR} $ENV{PEANUT_GB_PATH} $ENV{PEANUT_GB_PATH}/examples/sdl2/minigb_apu)
-target_compile_definitions(gb PRIVATE MINIGB_APU_AUDIO_FORMAT_S16SYS)
-if(DEFINED LCD_BAUD)                        # e.g. -DLCD_BAUD=2000000: test a slower display clock
-    target_compile_definitions(gb PRIVATE LCD_BAUD=${LCD_BAUD})
-endif()
-target_compile_options(gb PRIVATE -O2 -Wall -Wno-unused-function)
-target_link_libraries(gb pico_stdlib pico_multicore pico_flash hardware_flash hardware_adc hardware_pwm
-                      hardware_spi hardware_dma hardware_vreg hardware_clocks)
+function(add_emulator target)
+    add_executable(${target} src/main.c src/lcd.c src/ui.c src/storage.c src/battery.c src/widescreen.c src/audio.c
+        $ENV{PEANUT_GB_PATH}/examples/sdl2/minigb_apu/minigb_apu.c ${CMAKE_CURRENT_BINARY_DIR}/font5x8.h)
+    target_include_directories(${target} PRIVATE src ${CMAKE_CURRENT_BINARY_DIR} $ENV{PEANUT_GB_PATH} $ENV{PEANUT_GB_PATH}/examples/sdl2/minigb_apu)
+    target_compile_definitions(${target} PRIVATE MINIGB_APU_AUDIO_FORMAT_S16SYS)
+    if(DEFINED LCD_BAUD)                    # e.g. -DLCD_BAUD=2000000: test a slower display clock
+        target_compile_definitions(${target} PRIVATE LCD_BAUD=${LCD_BAUD})
+    endif()
+    target_compile_options(${target} PRIVATE -O2 -Wall -Wno-unused-function)
+    target_link_libraries(${target} pico_stdlib pico_multicore pico_flash hardware_flash hardware_adc hardware_pwm
+                          hardware_spi hardware_dma hardware_vreg hardware_clocks)
+    pico_set_binary_type(${target} copy_to_ram)   # run from SRAM: flash stays free for the ROM
+    pico_enable_stdio_usb(${target} 1)
+    pico_enable_stdio_uart(${target} 0)
+    pico_add_extra_outputs(${target})
+endfunction()
 
-pico_set_binary_type(gb copy_to_ram)       # run from SRAM: flash stays free for the ROM
-pico_enable_stdio_usb(gb 1)
-pico_enable_stdio_uart(gb 0)
-pico_add_extra_outputs(gb)
+add_emulator(gb)
 
 # board test for freshly assembled boards (nix run .#boardtest): display
 # patterns, buttons, speaker, battery, Wi-Fi module
@@ -59,19 +63,31 @@ pico_enable_stdio_usb(lcdspeed 1)
 pico_enable_stdio_uart(lcdspeed 0)
 pico_add_extra_outputs(lcdspeed)
 
-# Christmas demo (nix run .#xmas): snow, a cat choir, a QR code to the repo.
-# Needs "One Cat" by bowpixel, which may be used but not redistributed: it is
-# not in the repo; put the zip in assets/onecat/ (see assets/README.md) and
-# the build converts it into the build directory.
-set(ONECAT_ZIP ${CMAKE_CURRENT_LIST_DIR}/assets/onecat/Tile32x32_2.zip)
-if(EXISTS ${ONECAT_ZIP})
+# The Christmas demo and the optional welcome screen both need One Cat
+# by bowpixel. Keep the artwork local (see assets/README.md).
+set(ONECAT_DIR ${CMAKE_CURRENT_LIST_DIR}/assets/onecat)
+if(EXISTS "${ONECAT_DIR}/Tile.png" AND EXISTS "${ONECAT_DIR}/CatAnimations.aseprite")
+    set(ONECAT_SOURCE "${ONECAT_DIR}")
+    set(ONECAT_INPUTS "${ONECAT_DIR}/Tile.png" "${ONECAT_DIR}/CatAnimations.aseprite")
+elseif(EXISTS "${ONECAT_DIR}/Tile32x32_2.zip")
+    set(ONECAT_SOURCE "${ONECAT_DIR}/Tile32x32_2.zip")
+    set(ONECAT_INPUTS "${ONECAT_SOURCE}")
+endif()
+if(ONECAT_SOURCE)
+    message(STATUS "Building xmas and welcome with local One Cat sprites")
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/onecat.h
-        COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/tools/mkonecat.py ${ONECAT_ZIP} ${CMAKE_CURRENT_BINARY_DIR}/onecat.h
-        DEPENDS ${CMAKE_CURRENT_LIST_DIR}/tools/mkonecat.py ${ONECAT_ZIP})
-    add_executable(xmas src/xmas.c src/xmas_audio.c src/bootanim.c src/lcd.c src/storage.c src/ui.c src/audio.c
+        COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/tools/mkonecat.py "${ONECAT_SOURCE}" ${CMAKE_CURRENT_BINARY_DIR}/onecat.h
+        DEPENDS ${CMAKE_CURRENT_LIST_DIR}/tools/mkonecat.py ${ONECAT_INPUTS}
+        VERBATIM)
+    set(XMAS_SOURCES src/xmas.c src/xmas_audio.c ${CMAKE_CURRENT_BINARY_DIR}/onecat.h)
+    add_emulator(welcome)
+    target_sources(welcome PRIVATE ${XMAS_SOURCES})
+    target_compile_definitions(welcome PRIVATE CATBOY_WELCOME=1)
+
+    add_executable(xmas ${XMAS_SOURCES} src/bootanim.c src/lcd.c src/storage.c src/ui.c src/audio.c
         $ENV{PEANUT_GB_PATH}/examples/sdl2/minigb_apu/minigb_apu.c
-        ${CMAKE_CURRENT_BINARY_DIR}/font5x8.h ${CMAKE_CURRENT_BINARY_DIR}/onecat.h)
+        ${CMAKE_CURRENT_BINARY_DIR}/font5x8.h)
     target_include_directories(xmas PRIVATE src ${CMAKE_CURRENT_BINARY_DIR} $ENV{PEANUT_GB_PATH}/examples/sdl2/minigb_apu)
     target_compile_definitions(xmas PRIVATE MINIGB_APU_AUDIO_FORMAT_S16SYS)
     target_compile_options(xmas PRIVATE -O2 -Wall)
@@ -80,5 +96,5 @@ if(EXISTS ${ONECAT_ZIP})
     pico_enable_stdio_uart(xmas 0)
     pico_add_extra_outputs(xmas)
 else()
-    message(STATUS "xmas (Christmas demo) skipped: put Tile32x32_2.zip from https://bowpixel.itch.io/one-cat in assets/onecat/")
+    message(STATUS "Skipping xmas and welcome (see assets/README.md for One Cat sprites)")
 endif()

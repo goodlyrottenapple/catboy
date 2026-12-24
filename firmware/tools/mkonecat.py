@@ -2,7 +2,7 @@
 """Build-time converter for "One Cat" by bowpixel (https://bowpixel.itch.io/one-cat).
 
 The pack may be used in projects but not redistributed, so it is never in the
-repo: put Tile32x32_2.zip in firmware/assets/onecat/ (see assets/README.md)
+repo: put Tile32x32_2.zip or its contents in firmware/assets/onecat/ (see assets/README.md)
 and the build runs this to write a C header into the build directory.
 
   python3 tools/mkonecat.py assets/onecat/Tile32x32_2.zip build/onecat.h
@@ -16,6 +16,7 @@ import struct
 import sys
 import zipfile
 import zlib
+from pathlib import Path
 
 WANT = {                      # C name: aseprite tag
     "IDLE": "Idle 1",
@@ -94,10 +95,16 @@ def shade(r, g, b, a):
     return "#" if lum < 120 else "-" if lum < 182 else "=" if lum < 230 else " "   # eyes (dark detail): black
 
 
-zpath, out = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(zpath) as z:
-    w, h, px = png_rgba(z.read("Tile.png"))
-    tags = aseprite_tags(z.read("CatAnimations.aseprite"))
+source, out = Path(sys.argv[1]), sys.argv[2]
+if source.is_dir():
+    tile = (source / "Tile.png").read_bytes()
+    animations = (source / "CatAnimations.aseprite").read_bytes()
+else:
+    with zipfile.ZipFile(source) as z:
+        tile = z.read("Tile.png")
+        animations = z.read("CatAnimations.aseprite")
+w, h, px = png_rgba(tile)
+tags = aseprite_tags(animations)
 rows = {name: (i, n) for i, (name, n) in enumerate(tags)}
 frames, table = [], []
 for cname, tag in WANT.items():
@@ -116,11 +123,11 @@ for cname, tag in WANT.items():
 with open(out, "w") as f:
     f.write("// generated at build time by tools/mkonecat.py from \"One Cat\" by bowpixel\n")
     f.write("// (https://bowpixel.itch.io/one-cat): may be used, NOT redistributed -- never commit this\n")
-    f.write("#pragma once\n")
+    f.write('#pragma once\n#include "pico/platform/sections.h"\n')
     for cname, first, n in table:
         f.write(f"#define OC_{cname} {first}\n#define OC_{cname}_N {n}\n")
     f.write(f"#define OC_FRAMES_N {len(frames)}\n")
-    f.write("static const char OC_FRAMES[OC_FRAMES_N][32][33] = {\n")
+    f.write('static const char __in_flash("onecat") OC_FRAMES[OC_FRAMES_N][32][33] = {\n')
     for tag, k, fr in frames:
         f.write(f"    {{   // {tag} {k}\n")
         for line in fr:

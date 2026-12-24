@@ -31,6 +31,19 @@ bool boot_logo_frame(uint8_t frame[GB_H][WS_W], int frame_no);
 int boot_logo_pop(int frame_no);
 bool boot_logo_shine(int frame_no);
 
+#ifdef CATBOY_WELCOME
+// The welcome screen takes over the full panel before core 1 starts.
+typedef enum { WELCOME_WAIT, WELCOME_CHRISTMAS, WELCOME_GAME } welcome_action_t;
+typedef struct {
+    bool available, game;
+    uint8_t last;
+} welcome_t;
+
+welcome_t welcome_open(bool available);
+welcome_action_t welcome_input(welcome_t *menu, uint8_t held);
+void welcome_draw(uint8_t *buf, const welcome_t *menu, const char *title);
+#endif
+
 typedef struct {
     bool battery;
     int percent;

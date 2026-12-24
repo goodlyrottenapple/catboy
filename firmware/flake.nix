@@ -66,7 +66,9 @@
             installPhase = ''
               mkdir -p $out
               cp build/gb.uf2 build/gb.elf build/gb.bin build/boardtest.uf2 build/lcdspeed.uf2 $out/
-              if [ -f build/xmas.uf2 ]; then cp build/xmas.uf2 $out/; fi   # only with assets/onecat (not in the repo)
+              if [ -f build/xmas.uf2 ]; then  # only with local One Cat sprites
+                cp build/xmas.uf2 build/welcome.uf2 build/welcome.elf build/welcome.bin $out/
+              fi
             '';
           } // t.env);
           roms = romsFor pkgs;
@@ -80,6 +82,7 @@
       # nix run .#boardtest        test a freshly assembled board (display, buttons, speaker, battery, Wi-Fi)
       # nix run .#lcdspeed         cycle the display's SPI clock 2 -> 12.5 MHz to find a panel's limit
       # nix run .#xmas             Christmas demo: boot logo, QR code to the repo, singing cats
+      # nix run .#welcome          choose the Christmas demo or the installed Game Boy cartridge at boot
       apps = forAll (pkgs:
         let
           fw = self.packages.${pkgs.stdenv.hostPlatform.system}.firmware;
@@ -87,6 +90,14 @@
             type = "app";
             program = "${pkgs.writeShellApplication { inherit name text; runtimeInputs = [ pkgs.picotool ]; }}/bin/${name}";
           };
+          oneCatApp = name: app "gb-${name}" ''
+            if [ ! -f ${fw}/${name}.uf2 ]; then
+              echo "${name} wasn't built: put Tile32x32_2.zip or its contents from https://bowpixel.itch.io/one-cat" >&2
+              echo "in firmware/assets/onecat/ (see assets/README.md) and use a path: flake ref" >&2
+              exit 1
+            fi
+            picotool load -f -x ${fw}/${name}.uf2
+          '';
         in
         {
           flash = app "gb-flash" ''
@@ -95,14 +106,8 @@
           boardtest = app "gb-boardtest" ''
             picotool load -f -x ${fw}/boardtest.uf2   # a blank board is already in BOOTSEL
           '';
-          xmas = app "gb-xmas" ''
-            if [ ! -f ${fw}/xmas.uf2 ]; then
-              echo "xmas wasn't built: put Tile32x32_2.zip from https://bowpixel.itch.io/one-cat" >&2
-              echo "in firmware/assets/onecat/ (see assets/README.md) and use a path: flake ref" >&2
-              exit 1
-            fi
-            picotool load -f -x ${fw}/xmas.uf2
-          '';
+          xmas = oneCatApp "xmas";
+          welcome = oneCatApp "welcome";
           lcdspeed = app "gb-lcdspeed" ''
             picotool load -f -x ${fw}/lcdspeed.uf2
           '';

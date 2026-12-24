@@ -36,8 +36,10 @@ from code in this repo.
   battery, Wi-Fi
 * ⚡ **Overclocked display**, tuned per panel (see below)
 * 🎄 **Christmas demo**: a cat to walk, jump and meow in the snow, a cat
-  choir for Jingle Bells and a QR code to this repo (`nix run .#xmas`; needs
-  the free "One Cat" sprites, see below)
+  choir for Jingle Bells and a QR code to this repo. The optional welcome
+  screen lets you choose **Merry Christmas** or your Game Boy cartridge
+  at boot. Both the demo and the welcome screen need the free "One Cat"
+  sprites. See `firmware/assets/README.md`.
 
 ## 🚀 Quick start
 
@@ -50,6 +52,7 @@ nix run "path:$PWD#boardtest"              # 🧪 new board? test it first
 nix run "path:$PWD#flash"                  # 🎮 the emulator
 nix run "path:$PWD#rom" -- game.gb         # 💾 your own ROM (up to 1 MiB)
 nix run "path:$PWD#xmas"                   # 🎄 the Christmas demo
+nix run "path:$PWD#welcome"                # choose the demo or emulator at boot
 ```
 
 A blank board starts in its USB bootloader by itself.  To force it, hold

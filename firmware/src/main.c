@@ -51,6 +51,9 @@
 #include "storage.h"
 #include "ui.h"
 #include "widescreen.h"
+#ifdef CATBOY_WELCOME
+#include "xmas.h"
+#endif
 
 // sound: minigb_apu (MIT, from Peanut-GB's examples) emulates the APU
 #include "minigb_apu.h"
@@ -125,7 +128,7 @@ static volatile bool badge_on;                   // something to show in the cor
 static struct gb_s gb;
 static const uint8_t *rom;
 static size_t rom_size;
-static uint8_t rom_ram[ROM_RAM_MAX];
+static uint8_t rom_ram[ROM_RAM_MAX] __attribute__((aligned(4)));
 static uint8_t cart_ram[SAVE_MAX];
 static size_t save_size;
 static volatile bool cart_dirty;
@@ -494,7 +497,7 @@ static input_t read_input(void) {
 
 // ------------------------------------------------------------------ boot animation
 // power-on: the "CAT BOY" wordmark animation (ui.c) with its chime at the
-// saved volume, then the game starts; any button skips it
+// saved volume. Any button skips it.
 static void boot_anim(void) {
     uint64_t next = time_us_64();
     for (int f = 0;; f++) {
@@ -514,14 +517,59 @@ static void boot_anim(void) {
             audio_note(1319, 5000, 210, 1400, 300);          // E6 under it
         }
         audio_synth_frame(settings.volume);
+#ifdef CATBOY_WELCOME
+        // Keep core 1 parked until we know which program will own the panel.
+        if (!lcd_busy()) {
+            for (int y = 0; y < GB_H; y++)
+                render_line(fb[0], gbfb[cur][y], y, GREY_LEVELS[settings.grey_style]);
+            lcd_send_async(fb[0], LCD_W);
+        }
+#else
         gbfb_zoom[cur] = false;
         present();
+#endif
         next += FRAME_US;
         int64_t ahead = (int64_t)(next - time_us_64());
         if (ahead > 0)
             sleep_us((uint64_t)ahead);
     }
 }
+
+#ifdef CATBOY_WELCOME
+static void welcome(bool available, const char *label) {
+    welcome_t menu = welcome_open(available);
+    boot_anim();
+    audio_pause();
+    lcd_wait();
+    printf("catboy: Merry Christmas / %s\n", label);
+    bool redraw = true;
+    for (;;) {
+        if (redraw) {
+            welcome_draw(fb[0], &menu, label);
+            lcd_send_async(fb[0], LCD_W);
+            lcd_wait();
+        }
+        bool game = menu.game;
+        welcome_action_t action = welcome_input(&menu, read_input().held);
+        redraw = game != menu.game;
+        if (action != WELCOME_WAIT) {
+            // Consume the selection so it cannot jump or start the game.
+            do {
+                sleep_ms(20);
+            } while (read_input().held || home_down);
+            if (action == WELCOME_CHRISTMAS) {
+                // No emulation or flash writes in this mode. Reuse the small-ROM cache.
+                _Static_assert(sizeof rom_ram >= LCD_REGION_BYTES(LCD_W), "Christmas background");
+                xmas_run(fb, rom_ram);
+            }
+            lcd_region_init(fb[0], 0, LCD_W);
+            memset(gbfb, 0, sizeof gbfb);
+            return;
+        }
+        sleep_ms(15);
+    }
+}
+#endif
 
 // ------------------------------------------------------------------ status bar
 static float bat_v;
@@ -800,7 +848,13 @@ int main(void) {
 
     static const uint8_t logo[4] = {0xCE, 0xED, 0x66, 0x66};
     rom_size = rom_size_from_header(ROM_XIP);
-    bool have_rom = memcmp(ROM_XIP + 0x104, logo, 4) == 0 && rom_size && rom_size <= ROM_MAX;
+    bool signature = memcmp(ROM_XIP + 0x104, logo, 4) == 0;
+    bool have_rom = signature && rom_size && rom_size <= ROM_MAX;
+#ifdef CATBOY_WELCOME
+    // Disable the game row for invalid RAM sizes and Color-only cartridges.
+    // Peanut-GB indexes a six-entry RAM-size table directly with byte 0x149.
+    have_rom = have_rom && ROM_XIP[0x149] <= 5 && ROM_XIP[0x143] != 0xc0;
+#endif
     if (have_rom && rom_size <= ROM_RAM_MAX) {
         memcpy(rom_ram, ROM_XIP, rom_size);
         rom = rom_ram;
@@ -811,6 +865,15 @@ int main(void) {
     enum gb_init_error_e err = GB_INIT_NO_ERROR;
     if (have_rom)
         err = gb_init(&gb, rom_read, cart_ram_read, cart_ram_write, gb_error_cb, NULL);
+    char title[17] = {0};
+    if (have_rom && err == GB_INIT_NO_ERROR)
+        gb_get_rom_name(&gb, title);
+#ifdef CATBOY_WELCOME
+    bool available = have_rom && err == GB_INIT_NO_ERROR;
+    const char *label = available ? (title[0] ? title : "Play cartridge")
+                                  : (signature ? "Unsupported ROM" : "No ROM installed");
+    welcome(available, label);
+#else
     if (!have_rom || err != GB_INIT_NO_ERROR) {
         pattern(fb[0]);
         lcd_send_async(fb[0], LCD_W);
@@ -820,6 +883,7 @@ int main(void) {
             sleep_ms(2000);
         }
     }
+#endif
     if (gb_get_save_size_s(&gb, &save_size) != 0)
         save_size = 0;
     save_attach(rom, cart_ram, save_size);       // after gb_init: it reads the MBC type
@@ -830,10 +894,10 @@ int main(void) {
     ws_ok = ws_supported(rom, rom_size);
     multicore_launch_core1(core1_main);
     side_update(true);
+#ifndef CATBOY_WELCOME
     boot_anim();
+#endif
 
-    char title[17];
-    gb_get_rom_name(&gb, title);
     printf("%s: save RAM %u bytes\n", title, (unsigned)save_size);
     uint64_t next = time_us_64(), stat_t = next, last_try = 0;
     uint32_t frames = 0, game_frames = 0, emu_us = 0, emu_max = 0;

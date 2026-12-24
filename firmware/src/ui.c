@@ -10,6 +10,7 @@
 
 #define JOYPAD_A      0x01
 #define JOYPAD_B      0x02
+#define JOYPAD_SELECT 0x04
 #define JOYPAD_START  0x08
 #define JOYPAD_RIGHT  0x10
 #define JOYPAD_LEFT   0x20
@@ -201,33 +202,16 @@ static void rect(uint8_t *buf, int first, int x, int y, int w, int h, bool white
             px(buf, first, i, j, white);
 }
 
-static void text2x(uint8_t *buf, int first, int x, int y, const char *s) {
-    for (; *s; s++, x += 2 * (FONT_W + 1)) {
+static void panel_text(uint8_t *buf, int first, int x, int y, const char *s, int scale, bool white) {
+    for (; *s; s++, x += scale * (FONT_W + 1)) {
         int c = (unsigned char)*s;
         if (c < 32 || c > 126)
             c = '?';
         for (int r = 0; r < FONT_H; r++)
             for (int i = 0; i < FONT_W; i++)
                 if (FONT[c - 32][r] >> (7 - i) & 1)
-                    rect(buf, first, x + 2 * i, y + 2 * r, 2, 2, false);
+                    rect(buf, first, x + scale * i, y + scale * r, scale, scale, white);
     }
-}
-
-static void text1x(uint8_t *buf, int first, int x, int y, const char *s) {
-    for (; *s; s++, x += FONT_W + 1) {
-        int c = (unsigned char)*s;
-        if (c < 32 || c > 126)
-            c = '?';
-        for (int r = 0; r < FONT_H; r++)
-            for (int i = 0; i < FONT_W; i++)
-                if (FONT[c - 32][r] >> (7 - i) & 1)
-                    px(buf, first, x + i, y + r, false);
-    }
-}
-
-static void text2x_centred(uint8_t *buf, int first, int n, int y, const char *s) {
-    int w = (int)strlen(s) * 2 * (FONT_W + 1) - 2;
-    text2x(buf, first, first + (n - w) / 2, y, s);
 }
 
 // charging bolt, 8 x 12, MSB = left
@@ -259,7 +243,7 @@ void side_draw(uint8_t *buf, uint8_t *mask_buf, int first, int n, const side_t *
     }
     if (s->msg) {                         // small, under the battery: inside Stretch's badge
         int w = (int)strlen(s->msg) * (FONT_W + 1) - 1;
-        text1x(buf, first, first + n - 6 - w, 28, s->msg);
+        panel_text(buf, first, first + n - 6 - w, 28, s->msg, 1, false);
     }
 }
 
@@ -346,3 +330,88 @@ bool boot_logo_frame(uint8_t f[GB_H][WS_W], int frame) {
     }
     return true;
 }
+
+#ifdef CATBOY_WELCOME
+// ------------------------------------------------------------------ welcome screen
+welcome_t welcome_open(bool available) {
+    // A button held to skip the logo must be released before it can choose.
+    return (welcome_t){.available = available, .game = available, .last = 0xff};
+}
+
+welcome_action_t welcome_input(welcome_t *m, uint8_t held) {
+    uint8_t pressed = held & ~m->last;
+    m->last = held;
+    if (m->available && (pressed & (JOYPAD_UP | JOYPAD_DOWN | JOYPAD_SELECT)))
+        m->game = !m->game;
+    else if (pressed & JOYPAD_A)
+        return m->game ? WELCOME_GAME : WELCOME_CHRISTMAS;
+    return WELCOME_WAIT;
+}
+
+static void welcome_row(uint8_t *buf, int y, bool selected, bool game, const char *label) {
+    // Draw the icons at three panel dots per pixel.
+    static const uint16_t tree[16] = {
+        0x0180, 0x07e0, 0x03c0, 0x0240, 0x0180, 0x03c0, 0x07e0, 0x0ff0,
+        0x07a0, 0x0ff0, 0x1df8, 0x0ff0, 0x1fb8, 0x3ffc, 0x0180, 0x03c0,
+    };
+    static const uint16_t handheld[16] = {
+        0x1ff8, 0x2004, 0x2ff4, 0x2814, 0x2814, 0x2814, 0x2ff4, 0x2004,
+        0x2404, 0x2e14, 0x2444, 0x2004, 0x2324, 0x2008, 0x1ff0, 0x0000,
+    };
+    const uint16_t *icon = game ? handheld : tree;
+    // Stepped corners and a reverse-video selection with a right-pointing arrow.
+    const int left = 32, right = LCD_W - left, height = 82;
+    for (int j = 0; j < height; j++) {
+        int edge = j < height / 2 ? j : height - 1 - j;
+        int inset = edge < 3 ? 6 : edge < 6 ? 3 : 0;
+        int x = left + inset, w = right - left - 2 * inset;
+        rect(buf, 0, x, y + j, w, 1, false);
+        if (!selected && edge >= 3)
+            rect(buf, 0, x + 3, y + j, w - 6, 1, true);
+    }
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; i < 16; i++)
+            if (icon[j] & (0x8000u >> i))
+                rect(buf, 0, 52 + i * 3, y + 17 + j * 3, 3, 3, selected);
+    panel_text(buf, 0, 122, y + 15, game ? "GAME BOY" : "JINGLE CATS", 2, selected);
+    char line[17];
+    snprintf(line, sizeof line, "%.16s", label);
+    panel_text(buf, 0, 122, y + 41, line, 3, selected);
+    if (selected)
+        for (int i = 0; i < 6; i++)
+            rect(buf, 0, 462 + 3 * i, y + 25 + 3 * i, 3, 33 - 6 * i, true);
+}
+
+void welcome_draw(uint8_t *buf, const welcome_t *m, const char *title) {
+    mask = NULL;
+    lcd_region_init(buf, 0, LCD_W);
+    // Reuse the last shape of the boot wordmark at native LCD resolution.
+    for (int i = 0; i < LOGO_LETTERS; i++)
+        for (int y = 0; y < LOGO_H; y++)
+            for (int x = 0; x < LOGO_LW; x++)
+                if (logo_bit(i, x, y))
+                    rect(buf, 0, LCD_W / 2 - LOGO_W + 2 * (LOGO_X[i] + x), 22 + 2 * y, 2, 2, false);
+    for (int side = -1; side <= 1; side += 2) {
+        int cx = LCD_W / 2 + side * 166;
+        rect(buf, 0, cx - 3, 29, 6, 26, false);
+        rect(buf, 0, cx - 13, 39, 26, 6, false);
+        rect(buf, 0, cx - 6, 36, 12, 12, false);
+        rect(buf, 0, cx + 23 * side - 3, 28, 6, 6, false);
+    }
+    welcome_row(buf, 84, !m->game, false, "Merry Christmas");
+    welcome_row(buf, 182, m->game, true, title);
+    if (!m->available)
+        for (int y = 182; y < 264; y++)
+            for (int x = 32 + (y & 1); x < LCD_W - 32; x += 2)
+                lcd_region_px(buf, 0, x, y, true);
+    if (m->available) {
+        rect(buf, 0, 87, 284, 106, 32, false);
+        panel_text(buf, 0, 99, 292, "Up/Down", 2, true);
+        panel_text(buf, 0, 206, 292, "Choose", 2, false);
+    }
+    int ax = m->available ? 342 : LCD_W / 2 - 52;
+    rect(buf, 0, ax, 284, 32, 32, false);
+    panel_text(buf, 0, ax + 11, 292, "A", 2, true);
+    panel_text(buf, 0, ax + 45, 292, "Start", 2, false);
+}
+#endif

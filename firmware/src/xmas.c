@@ -27,13 +27,11 @@
 #include "onecat.h"
 #include "pico/stdlib.h"
 #include "storage.h"
+#include "xmas.h"
 #include "xmas_audio.h"
 #include "xmas_qr.h"
 
 #define FRAME_US 16743                       // the audio player's frame (548 samples)
-
-static uint8_t bg[LCD_REGION_BYTES(LCD_W)] __attribute__((aligned(4)));   // the static scene
-static uint8_t fb[2][LCD_REGION_BYTES(LCD_W)] __attribute__((aligned(4)));
 
 static const uint8_t BAYER[4][4] = {{0, 12, 3, 15}, {8, 4, 11, 7}, {2, 14, 1, 13}, {10, 6, 9, 5}};
 static const uint8_t LEVEL[4] = {0, 5, 10, 16};     // black dots per 16: white, light, dark, black
@@ -104,7 +102,7 @@ static void draw_cat_frame(uint8_t *buf, int frame, int x0, int y0, int scale, b
 #define NCHOIR   4
 static const int CHOIR_X[NCHOIR] = {40, 150, 290, 400};   // frame left edges (96 wide)
 
-static void draw_scene(void) {
+static void draw_scene(uint8_t *bg) {
     lcd_region_init(bg, 0, LCD_W);
     text_centred(bg, LCD_W / 2, TITLE_Y, "MERRY XMAS FROM SAM", 3, true);
     // the shelf: a plank across, with a little snow on it
@@ -291,7 +289,10 @@ static int cat_frame(void) {
 // ================================================================== main
 static bool down(uint pin) { return !gpio_get(pin); }
 
+#ifndef CATBOY_WELCOME
 int main(void) {
+    static uint8_t bg[LCD_REGION_BYTES(LCD_W)] __attribute__((aligned(4)));
+    static uint8_t fb[2][LCD_REGION_BYTES(LCD_W)] __attribute__((aligned(4)));
     stdio_init_all();
     static const uint8_t PINS[] = {PIN_BTN_UP, PIN_BTN_DOWN, PIN_BTN_LEFT, PIN_BTN_RIGHT,
                                    PIN_BTN_A, PIN_BTN_B, PIN_BTN_SELECT, PIN_BTN_HOME};
@@ -302,10 +303,14 @@ int main(void) {
     clock_configure_undivided(clk_peri, 0, CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLK_SYS, clock_get_hz(clk_sys));
     settings_load();
     lcd_init(settings_lcd_hz(LCD_BAUD_SAFE));
-    int volume = settings.volume ? settings.volume : 8;
-
     boot_anim_play(fb[0], fb[1]);
-    draw_scene();
+    xmas_run(fb, bg);
+}
+#endif
+
+_Noreturn void xmas_run(uint8_t fb[2][LCD_REGION_BYTES(LCD_W)], uint8_t *bg) {
+    int volume = settings.volume ? settings.volume : 8;
+    draw_scene(bg);
     snow_init();
     xa_init();
     printf("xmas: %s\n", XMAS_QR_URL);
@@ -349,7 +354,7 @@ int main(void) {
         // ---- picture, whenever the panel is free
         if (!lcd_busy()) {
             uint8_t *buf = fb[b];
-            memcpy(buf, bg, sizeof bg);
+            memcpy(buf, bg, LCD_REGION_BYTES(LCD_W));
             snow_step_and_draw(buf, frame);
             bool jingle = xa_jingling();
             if (jingle) {                                        // credits scroll along the top
